@@ -513,6 +513,7 @@ export class GameSession {
       source,
       targetSeat: target.seat,
       house: houseDef?.house ?? null,
+      houseRank: houseDef?.rank ?? null,
       cardName: cardId ? getCard(cardId).name : undefined,
     };
   }
@@ -733,6 +734,7 @@ export class GameSession {
       seat: seat.seat,
       houseId: seat.houseId,
       house: def?.house ?? null,
+      houseRank: def?.rank ?? null,
       hand: this.phase === "DRAFT" ? this.draftHand(seat) : seat.hand,
       draftPick,
       committedCard: seat.committedCard,

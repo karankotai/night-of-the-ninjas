@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Crosshair, Eye, LogOut, ScrollText, Users, X } from "lucide-react";
 import { getCard, planForCard } from "@notn/shared";
+import type { PlayedCard } from "@notn/shared";
 import type { GameApi } from "@/net/useGame";
 import { HOUSE_META, STEP_LABEL } from "@/lib/theme";
 import { cx } from "@/lib/cx";
 import { Button, Panel, Pill } from "./ui";
 import { ActionArea } from "./ActionArea";
+import { CardReveal } from "./CardReveal";
 import { HouseCrest } from "./HouseCrest";
 import { PlayerSeat } from "./PlayerSeat";
 import { PhaseTracker } from "./PhaseTracker";
@@ -16,6 +18,8 @@ export function GameTable({ game }: { game: GameApi }) {
   const [pendingCardId, setPendingCardId] = useState<string | null>(null);
   const [pickedTargets, setPickedTargets] = useState<number[]>([]);
   const [copied, setCopied] = useState(false);
+  const [reveal, setReveal] = useState<{ card: PlayedCard; seq: number } | null>(null);
+  const seenPlays = useRef({ round: 0, len: 0 });
 
   // Clear any pending target selection whenever the step advances.
   const stepKey = pub ? `${pub.phase}:${pub.draftStep}:${pub.nightPhaseIndex}:${pub.round}` : "";
@@ -23,6 +27,22 @@ export function GameTable({ game }: { game: GameApi }) {
     setPendingCardId(null);
     setPickedTargets([]);
   }, [stepKey]);
+
+  // Reveal each newly played card, face-up, to the whole table.
+  useEffect(() => {
+    if (!pub) return;
+    const len = pub.played.length;
+    const prev = seenPlays.current;
+    if (pub.round !== prev.round || len < prev.len) {
+      seenPlays.current = { round: pub.round, len };
+      return;
+    }
+    if (len > prev.len) {
+      const card = pub.played[len - 1];
+      if (card) setReveal((r) => ({ card, seq: (r?.seq ?? 0) + 1 }));
+      seenPlays.current = { round: pub.round, len };
+    }
+  }, [pub]);
 
   if (!pub || !priv) return null;
 
@@ -128,18 +148,22 @@ export function GameTable({ game }: { game: GameApi }) {
               <Panel title="On the table" icon={ScrollText}>
                 <ul className="flex flex-wrap gap-2">
                   {pub.played.map((p, i) => (
-                    <li
-                      key={`${p.seat}-${p.cardId}-${i}`}
-                      className="flex items-center gap-1.5 rounded-lg bg-night-800/70 px-2.5 py-1.5 text-xs ring-1 ring-white/5"
-                    >
-                      <span className="font-medium text-ink">{nameOf(p.seat)}</span>
-                      <span className="text-ink-dim">played</span>
-                      <span className="font-semibold text-ronin-400">{p.cardName}</span>
-                      {p.targetSeat !== null ? (
-                        <span className="text-ink-dim">
-                          on <span className="text-ink">{nameOf(p.targetSeat)}</span>
-                        </span>
-                      ) : null}
+                    <li key={`${p.seat}-${p.cardId}-${i}`}>
+                      <button
+                        type="button"
+                        title="Show the card"
+                        onClick={() => setReveal((r) => ({ card: p, seq: (r?.seq ?? 0) + 1 }))}
+                        className="flex items-center gap-1.5 rounded-lg bg-night-800/70 px-2.5 py-1.5 text-xs ring-1 ring-white/5 transition hover:bg-night-700/70"
+                      >
+                        <span className="font-medium text-ink">{nameOf(p.seat)}</span>
+                        <span className="text-ink-dim">played</span>
+                        <span className="font-semibold text-ronin-400">{p.cardName}</span>
+                        {p.targetSeat !== null ? (
+                          <span className="text-ink-dim">
+                            on <span className="text-ink">{nameOf(p.targetSeat)}</span>
+                          </span>
+                        ) : null}
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -247,7 +271,7 @@ export function GameTable({ game }: { game: GameApi }) {
             <Panel title="Your identity">
               <div className="flex items-center gap-3">
                 {priv.house ? (
-                  <HouseCrest house={priv.house} size={52} />
+                  <HouseCrest house={priv.house} rank={priv.houseRank} size={52} />
                 ) : (
                   <span className="flex size-[52px] items-center justify-center rounded-full bg-night-800 text-ink-dim ring-1 ring-white/10">
                     ?
@@ -261,6 +285,9 @@ export function GameTable({ game }: { game: GameApi }) {
                     )}
                   >
                     {priv.house ? HOUSE_META[priv.house].label : "Unknown"}
+                    {priv.house && priv.houseRank ? (
+                      <span className="text-ink-dim"> #{priv.houseRank}</span>
+                    ) : null}
                   </p>
                   <p className="text-xs text-ink-dim">
                     {priv.house === "RONIN"
@@ -297,6 +324,7 @@ export function GameTable({ game }: { game: GameApi }) {
                           )}
                         >
                           {pk.house ? HOUSE_META[pk.house].label : "unknown"}
+                          {pk.house && pk.houseRank ? ` #${pk.houseRank}` : ""}
                         </span>
                         {pk.cardName ? ` · holds ${pk.cardName}` : ""}
                       </p>
@@ -312,6 +340,8 @@ export function GameTable({ game }: { game: GameApi }) {
           </aside>
         </div>
       </div>
+
+      <CardReveal card={reveal?.card ?? null} seq={reveal?.seq ?? 0} nameOf={nameOf} />
     </div>
   );
 }

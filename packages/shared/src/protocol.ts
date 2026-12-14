@@ -69,6 +69,8 @@ export interface PeekRecord {
   source: string;
   targetSeat: number;
   house: House | null;
+  /** Rank printed on the target's House card (1..5; 0 for the Ronin). */
+  houseRank: number | null;
   cardName?: string;
 }
 
@@ -77,6 +79,8 @@ export interface PrivateState {
   /** The player's secret House card id and side. */
   houseId: string | null;
   house: House | null;
+  /** Rank printed on the player's own House card (1..5; 0 for the Ronin). */
+  houseRank: number | null;
   /** Card ids in hand (drafted, not yet played). */
   hand: string[];
   /**

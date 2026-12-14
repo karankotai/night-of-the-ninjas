@@ -91,3 +91,54 @@ body {
 .animate-target {
   animation: pulse-ring 1.6s infinite;
 }
+
+/* ── Played-card "pack reveal" ─────────────────────────────────────────── */
+@keyframes reveal-backdrop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.animate-reveal-backdrop {
+  animation: reveal-backdrop 0.2s ease-out both;
+}
+
+@keyframes pack-open {
+  0% {
+    opacity: 0;
+    transform: translateY(34px) scale(0.72) rotate(-7deg);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(0) scale(1.06) rotate(1.5deg);
+  }
+  78% {
+    transform: translateY(0) scale(0.97) rotate(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+.animate-pack-open {
+  animation: pack-open 0.72s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+@keyframes pack-shine {
+  0% {
+    transform: translateX(-140%) rotate(10deg);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(380%) rotate(10deg);
+    opacity: 0;
+  }
+}
+.animate-pack-shine {
+  animation: pack-shine 1s ease-in-out 0.3s both;
+}
