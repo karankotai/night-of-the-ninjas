@@ -10,6 +10,7 @@
     "dev:server": "pnpm --filter @notn/server dev",
     "dev:client": "pnpm --filter @notn/client dev",
     "build": "pnpm -r build",
+    "start": "pnpm --filter @notn/server start",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @notn/shared test"
   },

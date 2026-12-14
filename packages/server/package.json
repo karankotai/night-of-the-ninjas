@@ -6,6 +6,7 @@
   "main": "src/index.ts",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
     "smoke": "tsx scripts/smoke.ts",
     "typecheck": "tsc --noEmit"
   },
@@ -13,12 +14,12 @@
     "@colyseus/core": "^0.18.30",
     "@colyseus/ws-transport": "^0.18.0",
     "@notn/shared": "workspace:*",
-    "colyseus": "^0.18.12"
+    "colyseus": "^0.18.12",
+    "tsx": "^4.19.2"
   },
   "devDependencies": {
     "@colyseus/sdk": "^0.18.10",
     "@types/node": "^22.10.2",
-    "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }
 }

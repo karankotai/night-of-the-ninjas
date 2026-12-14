@@ -2,8 +2,49 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Client, type Room } from "@colyseus/sdk";
 import type { ClientMessage, PrivateState, PublicState } from "@notn/shared";
 
-const SERVER_URL: string = import.meta.env.VITE_SERVER_URL ?? "ws://localhost:2567";
 const ROOM_NAME = "ninja";
+
+/**
+ * Where the game server lives.
+ *
+ * - Set `VITE_SERVER_URL` (e.g. `wss://my-server.onrender.com`) for a split
+ *   deploy — Vercel frontend + the server hosted somewhere else.
+ * - Leave it unset to talk to the *same origin* that served the page. That is
+ *   what you want when the server also serves the built client, and it means a
+ *   same-origin deploy needs no configuration at all.
+ * - In local dev the fallback is the dev server on port 2567.
+ */
+function resolveServerUrl(): string {
+  const configured = (import.meta.env.VITE_SERVER_URL as string | undefined)?.trim();
+  const pageIsHttps = typeof window !== "undefined" && window.location.protocol === "https:";
+
+  if (configured) {
+    const trimmed = configured.replace(/\/+$/, "");
+    // An HTTPS page is not allowed to open a plain `ws://` socket — the browser
+    // blocks it as mixed content, which looks like the server being down.
+    if (pageIsHttps && trimmed.startsWith("ws://")) {
+      return `wss://${trimmed.slice("ws://".length)}`;
+    }
+    return trimmed;
+  }
+
+  if (import.meta.env.DEV) return "ws://localhost:2567";
+  return typeof window !== "undefined" ? window.location.origin : "ws://localhost:2567";
+}
+
+const SERVER_URL = resolveServerUrl();
+
+/** Turn transport errors into something a player can act on. */
+function describeError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (/not found|no rooms? |invalid room/i.test(raw)) {
+    return "No room with that code. Check the 4 letters with your host, or create a new room.";
+  }
+  if (/econnrefused|enotfound|getaddrinfo|failed to connect|websocket|timeout|econnreset/i.test(raw)) {
+    return `Could not reach the game server at ${SERVER_URL}. If you are the host, double-check the server is running and that VITE_SERVER_URL points at it.`;
+  }
+  return raw;
+}
 
 export type Status = "idle" | "connecting" | "connected" | "error";
 
@@ -50,7 +91,7 @@ export function useGame() {
       );
       room.onError((code, message) => {
         setStatus("error");
-        setError(message || `Connection error (${code})`);
+        setError(describeError(message || `Connection error (${code})`));
       });
       room.onLeave(() => {
         setStatus((s) => (s === "error" ? s : "idle"));
@@ -74,7 +115,7 @@ export function useGame() {
         attach(room);
       } catch (err) {
         setStatus("error");
-        setError((err as Error).message);
+        setError(describeError(err));
       }
     },
     [attach],
@@ -90,7 +131,7 @@ export function useGame() {
         attach(room);
       } catch (err) {
         setStatus("error");
-        setError((err as Error).message);
+        setError(describeError(err));
       }
     },
     [attach],

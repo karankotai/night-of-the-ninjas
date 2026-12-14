@@ -54,7 +54,7 @@ interface Seat {
  * The Colyseus room is a thin adapter over this class.
  */
 export class GameSession {
-  readonly roomCode: string;
+  roomCode: string;
   readonly minPlayers = RULES.MIN_PLAYERS;
   readonly maxPlayers = RULES.MAX_PLAYERS;
 
@@ -79,6 +79,14 @@ export class GameSession {
   constructor(roomCode: string, seed = Date.now()) {
     this.roomCode = roomCode;
     this.rng = makeRng(seed);
+  }
+
+  /**
+   * Align the advertised room code with the id the transport actually assigned.
+   * The host shares whatever this returns, so it must match what clients join by.
+   */
+  setRoomCode(code: string) {
+    this.roomCode = code;
   }
 
   // ── Lobby ────────────────────────────────────────────────────────────────

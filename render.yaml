@@ -1,0 +1,19 @@
+# One-click deploy on Render (https://render.com).
+#
+# The Node server serves both the WebSocket endpoint and the built client from
+# the same origin, so a single web service is all you need — no VITE_SERVER_URL,
+# no CORS, no mixed-content trouble.
+services:
+  - type: web
+    name: night-of-the-ninjas
+    runtime: node
+    plan: free
+    # Install the whole workspace (incl. dev deps, which the client build needs),
+    # then build the client bundle that the server will serve.
+    buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @notn/client build
+    startCommand: pnpm --filter @notn/server start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"

@@ -28,9 +28,12 @@ export class NinjaRoom extends Room {
     try {
       this.roomId = this.session.roomCode;
     } catch {
-      // Some Colyseus versions disallow reassigning roomId here; the auto id is
-      // used as the share code in that case.
+      // Some Colyseus versions disallow reassigning roomId here; if so we keep
+      // the transport's own id.
     }
+    // Whatever id this room really has is the code the host must share, so make
+    // the session advertise it rather than a code that nobody can join with.
+    this.session.setRoomCode(this.roomId);
     this.maxClients = this.session.maxPlayers;
     this.autoDispose = true;
 
