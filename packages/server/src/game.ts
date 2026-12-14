@@ -710,9 +710,13 @@ export class GameSession {
   privateStateOf(id: string): PrivateState {
     const seat = this.requireSeat(id);
     const def = seat.houseId ? this.houseDef(seat.houseId) : undefined;
+    // The card this player already locked in for the current draft step, if any.
+    const draftPick = this.phase === "DRAFT" ? (this.draftPicks.get(seat.seat) ?? null) : null;
     const legalCards =
       this.phase === "DRAFT"
-        ? this.draftHand(seat)
+        ? draftPick
+          ? [] // already picked this step — nothing else is playable
+          : this.draftHand(seat)
         : this.phase === "NIGHT"
           ? seat.hand.filter(
               (c) => phaseForCard(c) === this.currentNightPhase && !seat.committedCard && !seat.passed,
@@ -726,6 +730,7 @@ export class GameSession {
       houseId: seat.houseId,
       house: def?.house ?? null,
       hand: this.phase === "DRAFT" ? this.draftHand(seat) : seat.hand,
+      draftPick,
       committedCard: seat.committedCard,
       tokens: seat.tokens,
       totalHonor: seat.honor,

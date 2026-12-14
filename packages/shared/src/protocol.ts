@@ -79,6 +79,12 @@ export interface PrivateState {
   house: House | null;
   /** Card ids in hand (drafted, not yet played). */
   hand: string[];
+  /**
+   * During the Draft, the card this player has locked in for the current draft
+   * step (null before they pick). The hand still lists every card so the client
+   * can show which one was kept.
+   */
+  draftPick: string | null;
   /** Cards this player has already committed to the current phase. */
   committedCard: string | null;
   /** Honor token values collected across all rounds. */

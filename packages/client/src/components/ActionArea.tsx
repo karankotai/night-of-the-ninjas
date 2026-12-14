@@ -39,19 +39,27 @@ export function ActionArea({
   const phase = pub.phase;
 
   if (phase === "DRAFT") {
+    const picked = priv.draftPick;
     return (
       <>
         <div className="mb-3 flex flex-wrap gap-3">
           {priv.hand.map((id) => (
             <div key={id} className="w-40 sm:w-44">
-              <NinjaCard cardId={id} onClick={() => send({ type: "draftPick", cardId: id })} />
+              <NinjaCard
+                cardId={id}
+                disabled={picked !== null}
+                selected={picked === id}
+                onClick={() => send({ type: "draftPick", cardId: id })}
+              />
             </div>
           ))}
         </div>
         <p className="text-xs text-ink-dim">
-          {pub.draftStep === 0
-            ? "Keep 1 card. The remaining 2 pass to the player on your left."
-            : "Keep 1 card. The other is discarded."}
+          {picked
+            ? `You kept ${getCard(picked).name} — waiting for the table…`
+            : pub.draftStep === 0
+              ? "Keep 1 card. The remaining 2 pass to the player on your left."
+              : "Keep 1 card. The other is discarded."}
         </p>
       </>
     );
