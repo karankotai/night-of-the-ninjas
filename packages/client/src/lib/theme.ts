@@ -15,16 +15,16 @@ export const PHASE_META: Record<
   NightPhase,
   { label: string; blurb: string; icon: LucideIcon; text: string }
 > = {
-  SPY: { label: "Spy", blurb: "Gather information", icon: Eye, text: "text-sky-300" },
+  SPY: { label: "Spy", blurb: "Gather information", icon: Eye, text: "text-amber-300" },
   MYSTIC: { label: "Mystic", blurb: "Deeper insight", icon: Sparkles, text: "text-violet-300" },
-  TRICKSTER: { label: "Trickster", blurb: "Sow confusion", icon: Wand2, text: "text-fuchsia-300" },
+  TRICKSTER: { label: "Trickster", blurb: "Sow confusion", icon: Wand2, text: "text-red-300" },
   BLIND_ASSASSIN: {
     label: "Blind Assassin",
     blurb: "Strike unseen",
     icon: Skull,
-    text: "text-rose-300",
+    text: "text-slate-300",
   },
-  SHINOBI: { label: "Shinobi", blurb: "Reveal, then strike", icon: Swords, text: "text-amber-300" },
+  SHINOBI: { label: "Shinobi", blurb: "Reveal, then strike", icon: Swords, text: "text-blue-300" },
 };
 
 /** Visual metadata for each House side. */
@@ -96,8 +96,8 @@ export const CARD_FACE: Record<CardCategory, CardFace> = {
       `${SILHOUETTE}, a cloaked spy crouched on a blossoming branch overlooking a moonlit temple garden, warm amber and gold sunset sky`,
       "landscape_4_3",
     ),
-    badge: "bg-sky-500 text-white",
-    label: "text-sky-700",
+    badge: "bg-amber-400 text-night-950",
+    label: "text-amber-700",
   },
   MYSTIC: {
     art: artUrl(
@@ -112,31 +112,31 @@ export const CARD_FACE: Record<CardCategory, CardFace> = {
       `${SILHOUETTE}, a masked trickster perched atop a lantern-lit shrine gate with crows scattering, crimson and magenta sky`,
       "landscape_4_3",
     ),
-    badge: "bg-fuchsia-600 text-white",
-    label: "text-fuchsia-700",
+    badge: "bg-red-600 text-white",
+    label: "text-red-700",
   },
   BLIND_ASSASSIN: {
     art: artUrl(
-      `${SILHOUETTE}, a hooded assassin raising a katana beneath a blood-red moon behind bamboo, deep rose and crimson palette`,
+      `${SILHOUETTE}, a hooded assassin raising a katana under a dark eclipse, deep charcoal and ash-grey palette`,
       "landscape_4_3",
     ),
-    badge: "bg-rose-600 text-white",
-    label: "text-rose-700",
+    badge: "bg-slate-800 text-white",
+    label: "text-slate-700",
   },
   SHINOBI: {
     art: artUrl(
       `${SILHOUETTE}, a shinobi standing before a great torii gate under a huge moon, deep blue night, pine branches`,
       "landscape_4_3",
     ),
-    badge: "bg-amber-500 text-night-950",
-    label: "text-amber-700",
+    badge: "bg-blue-600 text-white",
+    label: "text-blue-700",
   },
   SPECIAL: {
     art: artUrl(
       `${SILHOUETTE}, an enigmatic robed figure holding a paper lantern in the dark, pale gold and slate palette`,
       "landscape_4_3",
     ),
-    badge: "bg-slate-600 text-white",
-    label: "text-slate-600",
+    badge: "bg-stone-600 text-white",
+    label: "text-stone-600",
   },
 };
