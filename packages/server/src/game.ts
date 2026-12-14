@@ -1,0 +1,749 @@
+import {
+  buildHonorBag,
+  buildHousePool,
+  dealDraftHands,
+  dealHouses,
+  determineWinner,
+  getCard,
+  makeRng,
+  NIGHT_PHASES,
+  planForCard,
+  RULES,
+  scoreRound,
+  type AlivePlayer,
+  type CardDef,
+  type House,
+  type HouseDef,
+  type NightPhase,
+  type PeekRecord,
+  type Phase,
+  type PlayedCard,
+  type PrivateState,
+  type PublicState,
+} from "@notn/shared";
+
+interface Seat {
+  id: string; // client session id
+  name: string;
+  seat: number;
+  connected: boolean;
+  ready: boolean;
+  isHost: boolean;
+
+  // persistent across rounds
+  honor: number;
+  tokens: number[];
+
+  // per-round
+  houseId: string | null;
+  hand: string[];
+  played: string[];
+  committedCard: string | null;
+  passed: boolean;
+  alive: boolean;
+  peeks: PeekRecord[];
+
+  /** Transient draft buffers (only present during the Draft step). */
+  _draft?: string[];
+  _draftRemaining?: string[];
+}
+
+/**
+ * Authoritative, transport-agnostic game session. Holds ALL hidden state and
+ * exposes only `publicState()` and `privateState(seat)` to the outside world.
+ * The Colyseus room is a thin adapter over this class.
+ */
+export class GameSession {
+  readonly roomCode: string;
+  readonly minPlayers = RULES.MIN_PLAYERS;
+  readonly maxPlayers = RULES.MAX_PLAYERS;
+
+  private seats: Seat[] = [];
+  private phase: Phase = "LOBBY";
+  private round = 0;
+  private nightPhaseIndex = 0;
+  private draftStep = 0;
+  private played: PlayedCard[] = [];
+  private log: string[] = [];
+  private rng: () => number;
+  private honorBag: number[] = [];
+  private housePool: HouseDef[] = [];
+  private winnerSeats: number[] = [];
+  /** Ninja cards discarded to the center this round (for Grave Digger). */
+  private discard: string[] = [];
+  /** Seats whose House card has been publicly exposed this round. */
+  private revealedSeats = new Set<number>();
+
+  private draftPicks = new Map<number, string>();
+
+  constructor(roomCode: string, seed = Date.now()) {
+    this.roomCode = roomCode;
+    this.rng = makeRng(seed);
+  }
+
+  // ── Lobby ────────────────────────────────────────────────────────────────
+
+  addPlayer(id: string, name: string): Seat {
+    if (this.phase !== "LOBBY") throw new Error("Game already in progress");
+    if (this.seats.length >= this.maxPlayers) throw new Error("Room is full");
+    const seat: Seat = {
+      id,
+      name,
+      seat: this.nextSeatNumber(),
+      connected: true,
+      ready: false,
+      isHost: this.seats.length === 0,
+      honor: 0,
+      tokens: [],
+      houseId: null,
+      hand: [],
+      played: [],
+      committedCard: null,
+      passed: false,
+      alive: true,
+      peeks: [],
+    };
+    this.seats.push(seat);
+    this.pushLog(`${name} joined.`);
+    return seat;
+  }
+
+  removePlayer(id: string) {
+    const seat = this.seats.find((s) => s.id === id);
+    if (!seat) return;
+    if (this.phase === "LOBBY") {
+      this.seats = this.seats.filter((s) => s.id !== id);
+      if (seat.isHost && this.seats[0]) this.seats[0].isHost = true;
+      this.pushLog(`${seat.name} left.`);
+    } else {
+      seat.connected = false;
+      this.pushLog(`${seat.name} disconnected.`);
+    }
+  }
+
+  reconnectPlayer(id: string, seatNumber: number): boolean {
+    const seat = this.seats.find((s) => s.seat === seatNumber && !s.connected);
+    if (!seat) return false;
+    seat.id = id;
+    seat.connected = true;
+    this.pushLog(`${seat.name} reconnected.`);
+    return true;
+  }
+
+  private nextSeatNumber(): number {
+    for (let n = 0; n < this.maxPlayers; n++) {
+      if (!this.seats.some((s) => s.seat === n)) return n;
+    }
+    throw new Error("No free seat");
+  }
+
+  byId(id: string): Seat | undefined {
+    return this.seats.find((s) => s.id === id);
+  }
+
+  setReady(id: string, ready: boolean) {
+    const seat = this.byId(id);
+    if (!seat || this.phase !== "LOBBY") return;
+    seat.ready = ready;
+  }
+
+  setName(id: string, name: string) {
+    const seat = this.byId(id);
+    if (!seat) return;
+    seat.name = (name ?? "").slice(0, 20) || seat.name;
+  }
+
+  // ── Round lifecycle ────────────────────────────────────────────────────────
+
+  start(id: string) {
+    const host = this.byId(id);
+    if (!host?.isHost) throw new Error("Only the host can start");
+    if (this.phase !== "LOBBY" && this.phase !== "GAME_OVER") {
+      throw new Error("Game already started");
+    }
+    const n = this.seats.length;
+    if (n < this.minPlayers || n > this.maxPlayers) {
+      throw new Error(`Need ${this.minPlayers}-${this.maxPlayers} players (have ${n})`);
+    }
+    this.round = 0;
+    for (const s of this.seats) {
+      s.honor = 0;
+      s.tokens = [];
+    }
+    this.honorBag = buildHonorBag(this.rng);
+    this.startRound();
+  }
+
+  private startRound() {
+    this.round += 1;
+    this.played = [];
+    this.draftPicks.clear();
+    this.winnerSeats = [];
+    this.discard = [];
+    this.revealedSeats.clear();
+
+    const ordered = [...this.seats].sort((a, b) => a.seat - b.seat);
+    const seatNums = ordered.map((s) => s.seat);
+
+    this.housePool = buildHousePool(ordered.length);
+    const houseAssignment = dealHouses(this.housePool, seatNums, this.rng);
+    const draftHands = dealDraftHands(seatNums, this.rng);
+
+    for (const s of ordered) {
+      s.houseId = houseAssignment[s.seat];
+      s.hand = [];
+      s.played = [];
+      s.committedCard = null;
+      s.passed = false;
+      s.alive = true;
+      s.peeks = [];
+      // stash the draft hand on the seat for convenience
+      s._draft = draftHands[s.seat];
+    }
+
+    this.phase = "DRAFT";
+    this.draftStep = 0;
+    this.pushLog(`— Round ${this.round} begins —`);
+    this.pushLog("Ninja Draft: choose 1 of your 3 cards.");
+  }
+
+  // ── Draft ──────────────────────────────────────────────────────────────────
+
+  draftPick(id: string, cardId: string) {
+    if (this.phase !== "DRAFT") throw new Error("Not drafting");
+    const seat = this.requireSeat(id);
+    const hand = this.draftHand(seat);
+    if (!hand.includes(cardId)) throw new Error("Card not in your draft hand");
+    if (this.draftPicks.has(seat.seat)) throw new Error("Already picked this step");
+
+    // record the kept card
+    seat.hand.push(cardId);
+    const remaining = hand.filter((c) => c !== cardId);
+    this.draftPicks.set(seat.seat, cardId);
+    // move the rest into a buffer to be passed after everyone picks
+    seat._draftRemaining = remaining;
+
+    if (this.draftPicks.size < this.seats.length) return;
+
+    if (this.draftStep === 0) {
+      // pass remaining 2 to the neighbour on the left
+      const ordered = this.ordered();
+      for (let i = 0; i < ordered.length; i++) {
+        const from = ordered[i];
+        const to = ordered[(i + 1) % ordered.length];
+        to._draft = from._draftRemaining ?? [];
+      }
+      this.draftPicks.clear();
+      this.draftStep = 1;
+      this.pushLog("Cards passed. Choose 1 of your 2 cards; the other is discarded.");
+      return;
+    }
+
+    // draftStep === 1 -> draft complete; unmatched cards go to the center discard.
+    for (const s of this.seats) {
+      for (const c of s._draftRemaining ?? []) this.discard.push(c);
+    }
+    this.finishDraft();
+  }
+
+  private draftHand(seat: Seat): string[] {
+    return seat._draft ?? [];
+  }
+
+  private finishDraft() {
+    for (const s of this.seats) {
+      delete s._draft;
+      delete s._draftRemaining;
+    }
+    this.phase = "NIGHT";
+    this.nightPhaseIndex = 0;
+    this.resetNightPhaseState();
+    this.pushLog(`The Night falls. Phase 1: ${NIGHT_PHASES[0]}.`);
+  }
+
+  // ── The Night ────────────────────────────────────────────────────────────
+
+  private resetNightPhaseState() {
+    for (const s of this.seats) {
+      s.committedCard = null;
+      s.passed = false;
+    }
+  }
+
+  get currentNightPhase(): NightPhase {
+    return NIGHT_PHASES[this.nightPhaseIndex];
+  }
+
+  /** Does this seat hold a card matching the current Night phase? */
+  private holdsMatching(seat: Seat): boolean {
+    return seat.hand.some((c) => phaseForCard(c) === this.currentNightPhase);
+  }
+
+  nightPlay(
+    id: string,
+    cardId: string,
+    targetSeat?: number,
+    targetSeat2?: number,
+    choice?: boolean,
+  ) {
+    if (this.phase !== "NIGHT") throw new Error("Not the Night");
+    const seat = this.requireSeat(id);
+    if (!seat.alive) throw new Error("Fallen ninjas cannot act");
+    if (seat.committedCard || seat.passed) throw new Error("Already acted this phase");
+    if (!seat.hand.includes(cardId)) throw new Error("Card not in hand");
+    const card = getCard(cardId);
+    if (phaseForCard(cardId) !== this.currentNightPhase) {
+      throw new Error(`${card.name} cannot be played in the ${this.currentNightPhase} phase`);
+    }
+
+    const plan = planForCard(cardId);
+    if (plan.targets >= 1) {
+      if (targetSeat === undefined) throw new Error(`${card.name} needs a target`);
+      if (!this.seatBy(targetSeat)) throw new Error("Invalid target");
+    }
+    if (plan.targets >= 2) {
+      if (targetSeat2 === undefined) throw new Error(`${card.name} needs a second target`);
+      if (targetSeat2 === targetSeat) throw new Error("Choose two different players");
+      if (!this.seatBy(targetSeat2)) throw new Error("Invalid second target");
+    }
+
+    seat.hand = seat.hand.filter((c) => c !== cardId);
+    seat.played.push(cardId);
+    seat.committedCard = cardId;
+    this.played.push({
+      seat: seat.seat,
+      cardId,
+      cardName: card.name,
+      targetSeat: targetSeat ?? null,
+      targetSeat2: targetSeat2 ?? null,
+      choice: choice ?? false,
+    });
+    this.pushLog(
+      `${seat.name} plays ${card.name}${targetSeat !== undefined ? ` on ${this.seatName(targetSeat)}` : ""}.`,
+    );
+    this.maybeResolvePhase();
+  }
+
+  nightPass(id: string) {
+    if (this.phase !== "NIGHT") throw new Error("Not the Night");
+    const seat = this.requireSeat(id);
+    if (seat.committedCard || seat.passed) return;
+    seat.passed = true;
+    this.maybeResolvePhase();
+  }
+
+  /** Phase ends once every living seat has committed or passed. */
+  private maybeResolvePhase() {
+    const pending = this.seats.some(
+      (s) =>
+        s.alive &&
+        !s.committedCard &&
+        !s.passed &&
+        this.holdsMatching(s),
+    );
+    if (pending) return;
+    this.resolvePhase();
+  }
+
+  private resolvePhase() {
+    const phase = this.currentNightPhase;
+    const plays = this.played
+      .filter((p) => phaseForCard(p.cardId) === phase)
+      .sort((a, b) => getCard(a.cardId).rank - getCard(b.cardId).rank);
+
+    for (const play of plays) {
+      const actor = this.seats.find((s) => s.seat === play.seat)!;
+      if (!actor.alive) continue; // killed earlier in this same phase
+      this.applyEffect(actor, getCard(play.cardId), play);
+    }
+
+    this.nightPhaseIndex += 1;
+    if (this.nightPhaseIndex < NIGHT_PHASES.length) {
+      this.resetNightPhaseState();
+      this.pushLog(`Phase ${this.nightPhaseIndex + 1}: ${this.currentNightPhase}.`);
+    } else {
+      this.beginReveal();
+    }
+  }
+
+  private applyEffect(actor: Seat, card: CardDef, play: PlayedCard) {
+    const target = this.seatBy(play.targetSeat ?? undefined);
+    const target2 = this.seatBy(play.targetSeat2 ?? undefined);
+    switch (card.category) {
+      case "SPY":
+        if (target) actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!));
+        break;
+      case "MYSTIC":
+        if (target) {
+          actor.peeks.push(
+            this.makePeek(actor, target, card.name, target.houseId!, target.hand[0]),
+          );
+        }
+        break;
+      case "BLIND_ASSASSIN":
+        if (target) this.kill(target, actor);
+        break;
+      case "SHINOBI":
+        if (target) {
+          actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!));
+          this.kill(target, actor);
+        }
+        break;
+      case "TRICKSTER":
+        this.applyTrickster(actor, card, target, target2, play.choice);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Resolve one of the six Tricksters by its printed rank (1 first). */
+  private applyTrickster(
+    actor: Seat,
+    card: CardDef,
+    target?: Seat,
+    target2?: Seat,
+    choice?: boolean,
+  ) {
+    switch (card.rank) {
+      case 1: {
+        // Shapeshifter — look at two Houses, may secretly swap them.
+        if (!target || !target2 || target.seat === target2.seat) {
+          this.pushLog(`${actor.name}'s Shapeshifter fizzles.`);
+          return;
+        }
+        actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!));
+        actor.peeks.push(this.makePeek(actor, target2, card.name, target2.houseId!));
+        this.pushLog(`${actor.name} studies the Houses of ${target.name} and ${target2.name}.`);
+        if (choice) {
+          const tmp = target.houseId;
+          target.houseId = target2.houseId;
+          target2.houseId = tmp;
+          this.pushLog(`${actor.name} secretly swaps their House cards.`);
+        }
+        return;
+      }
+      case 2: {
+        // Grave Digger — recover one discarded Ninja card.
+        if (this.discard.length === 0) {
+          this.pushLog(`${actor.name}'s Grave Digger finds the graveyard empty.`);
+          return;
+        }
+        const pick = this.discard[Math.floor(this.rng() * this.discard.length)];
+        this.discard = this.discard.filter((c) => c !== pick);
+        actor.hand.push(pick);
+        this.pushLog(`${actor.name} digs up ${getCard(pick).name} from the dead pile.`);
+        return;
+      }
+      case 3: {
+        // Troublemaker — look at a House, may expose it.
+        if (!target) return;
+        actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!));
+        this.pushLog(`${actor.name} studies ${target.name}.`);
+        if (choice) {
+          this.revealedSeats.add(target.seat);
+          this.pushLog(`${actor.name} exposes ${target.name}'s House!`);
+        }
+        return;
+      }
+      case 4: {
+        // Spirit Merchant — look, then may steal Honor from a richer player.
+        if (!target) return;
+        actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!));
+        this.pushLog(`${actor.name} weighs ${target.name}'s fortunes.`);
+        if (choice) this.takeHonor(actor, target);
+        return;
+      }
+      case 5: {
+        // Thief — reveal your House, may steal Honor from a richer player.
+        this.revealedSeats.add(actor.seat);
+        this.pushLog(`${actor.name} reveals their House and plays the Thief.`);
+        if (target) this.takeHonor(actor, target);
+        return;
+      }
+      case 6: {
+        // Judge — reveal your House, then kill (reactions cannot save the target).
+        this.revealedSeats.add(actor.seat);
+        this.pushLog(`${actor.name} reveals their House and passes judgment.`);
+        if (target) this.kill(target, actor, true);
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  /** Take one Honor token from a player who has more Honor than the actor. */
+  private takeHonor(actor: Seat, target: Seat) {
+    if (target.seat === actor.seat) return;
+    if (target.honor <= actor.honor) {
+      this.pushLog(`${target.name} has no more Honor than ${actor.name}; nothing is taken.`);
+      return;
+    }
+    const token = target.tokens.pop();
+    if (token === undefined) return;
+    target.honor -= token;
+    actor.tokens.push(token);
+    actor.honor += token;
+    this.pushLog(`${actor.name} takes ${token} Honor from ${target.name}.`);
+  }
+
+  private makePeek(
+    actor: Seat,
+    target: Seat,
+    source: string,
+    houseId: string,
+    cardId?: string,
+  ): PeekRecord {
+    const houseDef = this.houseDef(houseId);
+    return {
+      round: this.round,
+      source,
+      targetSeat: target.seat,
+      house: houseDef?.house ?? null,
+      cardName: cardId ? getCard(cardId).name : undefined,
+    };
+  }
+
+  private kill(target: Seat, by: Seat, ignoreReactions = false) {
+    if (!target.alive) return;
+    if (!ignoreReactions) {
+      // Mirror Monk reflects the strike back onto a still-living attacker.
+      if (
+        target.hand.includes("special-mirror-monk") &&
+        by.alive &&
+        by.seat !== target.seat
+      ) {
+        target.hand = target.hand.filter((c) => c !== "special-mirror-monk");
+        this.pushLog(`${target.name} reveals the Mirror Monk — the strike rebounds!`);
+        by.alive = false;
+        this.pushLog(`${by.name} is struck down by their own blade.`);
+        return;
+      }
+      // Martyr still dies, but claims an Honor token.
+      if (target.hand.includes("special-martyr")) {
+        target.hand = target.hand.filter((c) => c !== "special-martyr");
+        const token = this.honorBag.pop() ?? 2;
+        target.tokens.push(token);
+        target.honor += token;
+        this.pushLog(`${target.name} reveals the Martyr and claims ${token} Honor.`);
+      }
+    }
+    target.alive = false;
+    this.pushLog(`${target.name} was struck down by ${by.name}.`);
+  }
+
+  private beginReveal() {
+    this.phase = "REVEAL";
+    this.pushLog("— The House Reveal —");
+    for (const s of this.seats) {
+      const def = s.houseId ? this.houseDef(s.houseId) : undefined;
+      this.pushLog(`${s.name} was ${def ? def.house : "?"}${def ? ` ${def.rank}` : ""}.`);
+    }
+    this.score();
+  }
+
+  private score() {
+    const alive: AlivePlayer[] = this.seats
+      .filter((s) => s.alive)
+      .map((s) => {
+        const def = this.houseDef(s.houseId!);
+        return { seat: s.seat, house: (def?.house ?? "RONIN") as House, rank: def?.rank ?? 0 };
+      });
+
+    const result = scoreRound(alive);
+    let winningHouse = result.winningHouse;
+    let tie = result.tie;
+
+    // A living Mastermind overrides the Reveal: its House wins the round.
+    const mastermind = this.seats.find(
+      (s) => s.alive && s.hand.includes("special-mastermind"),
+    );
+    if (mastermind) {
+      const def = mastermind.houseId ? this.houseDef(mastermind.houseId) : undefined;
+      mastermind.hand = mastermind.hand.filter((c) => c !== "special-mastermind");
+      tie = false;
+      if (def?.house === "RONIN" || !def) {
+        winningHouse = null;
+        this.pushLog(`${mastermind.name} reveals the Mastermind — no House wins this round.`);
+      } else {
+        winningHouse = def.house;
+        this.pushLog(`${mastermind.name} reveals the Mastermind — House ${def.house} takes the round!`);
+      }
+    }
+
+    const awarded = new Set<number>();
+    if (winningHouse !== null) {
+      for (const s of this.seats) {
+        if (this.houseDef(s.houseId!)?.house === winningHouse) {
+          this.awardHonor(s);
+          awarded.add(s.seat);
+        }
+      }
+    } else if (tie) {
+      this.pushLog("The Houses are deadlocked — every survivor draws one Honor token.");
+      for (const s of this.seats) {
+        if (s.alive) {
+          this.awardHonor(s);
+          awarded.add(s.seat);
+        }
+      }
+    }
+
+    // The Ronin earns for surviving, independent of any House win.
+    if (result.roninSurvives) {
+      for (const s of this.seats) {
+        const def = this.houseDef(s.houseId!);
+        if (def?.house === "RONIN" && s.alive && !awarded.has(s.seat)) this.awardHonor(s);
+      }
+    }
+
+    const totals = Object.fromEntries(this.seats.map((s) => [s.seat, s.honor]));
+    this.winnerSeats = determineWinner(totals);
+
+    if (this.winnerSeats.length > 0) {
+      this.phase = "GAME_OVER";
+      const names = this.winnerSeats
+        .map((seat) => this.seatName(seat))
+        .join(" & ");
+      this.pushLog(`🏆 Victory! ${names} reached ${RULES.HONOR_TO_WIN}+ Honor.`);
+    } else {
+      this.phase = "END";
+      this.pushLog("Round over. Ready the next round.");
+    }
+  }
+
+  nextRound(id: string) {
+    const host = this.byId(id);
+    if (!host?.isHost) throw new Error("Only the host can continue");
+    if (this.phase !== "END") return;
+    this.startRound();
+  }
+
+  private awardHonor(seat: Seat) {
+    const token = this.honorBag.pop() ?? 2;
+    seat.tokens.push(token);
+    seat.honor += token;
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  private ordered(): Seat[] {
+    return [...this.seats].sort((a, b) => a.seat - b.seat);
+  }
+
+  private seatBy(seat?: number): Seat | undefined {
+    if (seat === undefined) return undefined;
+    return this.seats.find((s) => s.seat === seat);
+  }
+
+  private requireSeat(id: string): Seat {
+    const seat = this.byId(id);
+    if (!seat) throw new Error("You are not in this game");
+    return seat;
+  }
+
+  private houseDef(houseId: string): HouseDef | undefined {
+    return this.housePool.find((h) => h.id === houseId);
+  }
+
+  private seatName(seatNumber: number | undefined): string {
+    if (seatNumber === undefined) return "?";
+    return this.seats.find((s) => s.seat === seatNumber)?.name ?? `Seat ${seatNumber}`;
+  }
+
+  private pushLog(text: string) {
+    this.log.push(text);
+    if (this.log.length > 60) this.log.shift();
+  }
+
+  // ── Views ────────────────────────────────────────────────────────────────
+
+  publicState(): PublicState {
+    const hostSeat = this.seats.find((s) => s.isHost)?.seat ?? null;
+    return {
+      roomCode: this.roomCode,
+      phase: this.phase,
+      round: this.round,
+      hostSeat,
+      minPlayers: this.minPlayers,
+      maxPlayers: this.maxPlayers,
+      players: this.ordered().map((s) => {
+        const revealed =
+          this.phase === "REVEAL" ||
+          this.phase === "END" ||
+          this.phase === "GAME_OVER" ||
+          this.revealedSeats.has(s.seat);
+        const def = s.houseId ? this.houseDef(s.houseId) : undefined;
+        return {
+          seat: s.seat,
+          name: s.name,
+          connected: s.connected,
+          ready: s.ready,
+          isHost: s.isHost,
+          alive: s.alive,
+          revealedHouse: revealed && def ? def.house : null,
+          revealedHouseId: revealed && def ? def.id : null,
+          honor: s.honor,
+          hasActed: !!s.committedCard || s.passed,
+        };
+      }),
+      nightPhase: this.phase === "NIGHT" ? this.currentNightPhase : null,
+      nightPhaseIndex: this.nightPhaseIndex,
+      nightPhaseCount: NIGHT_PHASES.length,
+      draftStep: this.draftStep,
+      played: this.played,
+      log: this.log,
+      deadline: null,
+      winnerSeats: this.winnerSeats,
+    };
+  }
+
+  privateStateOf(id: string): PrivateState {
+    const seat = this.requireSeat(id);
+    const def = seat.houseId ? this.houseDef(seat.houseId) : undefined;
+    const legalCards =
+      this.phase === "DRAFT"
+        ? this.draftHand(seat)
+        : this.phase === "NIGHT"
+          ? seat.hand.filter(
+              (c) => phaseForCard(c) === this.currentNightPhase && !seat.committedCard && !seat.passed,
+            )
+          : [];
+
+    const needsTarget = legalCards.some((c) => planForCard(c).targets > 0);
+
+    return {
+      seat: seat.seat,
+      houseId: seat.houseId,
+      house: def?.house ?? null,
+      hand: this.phase === "DRAFT" ? this.draftHand(seat) : seat.hand,
+      committedCard: seat.committedCard,
+      tokens: seat.tokens,
+      totalHonor: seat.honor,
+      peeks: seat.peeks,
+      legalCards,
+      needsTarget,
+      mustAct:
+        this.phase === "NIGHT" &&
+        seat.alive &&
+        !seat.committedCard &&
+        !seat.passed &&
+        this.holdsMatching(seat),
+    };
+  }
+
+  // Expose a full snapshot helper for the room to broadcast.
+  snapshot() {
+    return {
+      public: this.publicState(),
+      private: (id: string) => this.privateStateOf(id),
+    };
+  }
+}
+
+/** Map a card id to its Night phase (or null for special cards). */
+export function phaseForCard(cardId: string): NightPhase | null {
+  const card = getCard(cardId);
+  return card.category === "SPECIAL" ? null : card.category;
+}

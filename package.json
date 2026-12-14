@@ -1,0 +1,17 @@
+{
+  "name": "night-of-the-ninjas",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel -r dev",
+    "dev:server": "pnpm --filter @notn/server dev",
+    "dev:client": "pnpm --filter @notn/client dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @notn/shared test"
+  },
+  "packageManager": "pnpm@10.28.2"
+}

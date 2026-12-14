@@ -1,0 +1,164 @@
+import { useState } from "react";
+import { Check, CheckCircle2, Copy, LogOut, Play, Users } from "lucide-react";
+import { RULES } from "@notn/shared";
+import type { GameApi } from "@/net/useGame";
+import { cx } from "@/lib/cx";
+import { Button, Panel, Pill } from "./ui";
+
+const RULES_SUMMARY: Array<{ title: string; text: string }> = [
+  { title: "Draft", text: "Deal 3 cards. Keep 1, pass the rest left, keep 1 more — your hand holds 2." },
+  { title: "The Night", text: "Five phases resolve in order: Spy › Mystic › Trickster › Blind Assassin › Shinobi." },
+  { title: "Reveal", text: "The highest-ranked survivor wins the round for their House. A surviving Ronin scores too." },
+  { title: "Honor", text: "Winners draw an Honor token. First to 10+ Honor wins the game." },
+];
+
+export function Lobby({ game }: { game: GameApi }) {
+  const { pub, priv } = game;
+  const [copied, setCopied] = useState(false);
+  if (!pub || !priv) return null;
+
+  const self = pub.players.find((p) => p.seat === priv.seat);
+  const isHost = Boolean(self?.isHost);
+  const count = pub.players.length;
+  const enoughPlayers = count >= RULES.MIN_PLAYERS;
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(pub.roomCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      /* clipboard unavailable */
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-table">
+      <div className="mx-auto flex max-w-3xl flex-col gap-5 p-5 lg:p-8">
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="font-display text-xs font-semibold uppercase tracking-[0.3em] text-ronin-400">
+              Lobby
+            </p>
+            <h1 className="font-display text-3xl font-black text-ink">Night of the Ninja</h1>
+          </div>
+          <Button variant="subtle" onClick={game.leave}>
+            <LogOut size={15} /> Leave
+          </Button>
+        </header>
+
+        <Panel>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-dim">Room code</p>
+              <p className="font-display text-4xl font-black tracking-[0.3em] text-ink">
+                {pub.roomCode}
+              </p>
+            </div>
+            <Button onClick={copyCode}>
+              {copied ? <Check size={16} className="text-lotus-400" /> : <Copy size={16} />}
+              {copied ? "Copied" : "Copy code"}
+            </Button>
+          </div>
+          <p className="mt-3 text-xs text-ink-dim">
+            Share the code with your friends. Everyone joins on their own device.
+          </p>
+        </Panel>
+
+        <Panel
+          title={`Ninjas (${count}/${pub.maxPlayers})`}
+          icon={Users}
+          action={
+            <Pill
+              className={
+                enoughPlayers ? "bg-lotus-500/20 text-lotus-400" : "bg-white/10 text-ink-dim"
+              }
+            >
+              {enoughPlayers ? "ready to start" : `need ${RULES.MIN_PLAYERS - count} more`}
+            </Pill>
+          }
+        >
+          <ul className="space-y-2">
+            {pub.players.map((p) => (
+              <li
+                key={p.seat}
+                className="flex items-center gap-3 rounded-xl bg-night-800/60 px-3 py-2.5 ring-1 ring-white/5"
+              >
+                <span className="flex size-7 items-center justify-center rounded-full bg-night-950 text-xs font-bold text-ink-dim ring-1 ring-white/10">
+                  {p.seat + 1}
+                </span>
+                <span className="flex-1 truncate font-medium text-ink">
+                  {p.name}
+                  {p.seat === priv.seat ? (
+                    <span className="ml-2 rounded bg-white/10 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-dim">
+                      you
+                    </span>
+                  ) : null}
+                </span>
+                {p.ready ? (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-lotus-400">
+                    <CheckCircle2 size={14} /> ready
+                  </span>
+                ) : (
+                  <span className="text-xs text-ink-dim/60">waiting</span>
+                )}
+              </li>
+            ))}
+            {Array.from({ length: Math.max(0, RULES.MIN_PLAYERS - count) }).map((_, i) => (
+              <li
+                key={`empty-${i}`}
+                className="flex items-center gap-3 rounded-xl border border-dashed border-white/10 px-3 py-2.5 text-sm text-ink-dim/40"
+              >
+                <span className="flex size-7 items-center justify-center rounded-full ring-1 ring-white/10">
+                  +
+                </span>
+                Empty seat
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant={self?.ready ? "ghost" : "primary"}
+            onClick={() => game.send({ type: "ready", ready: !self?.ready })}
+          >
+            {self?.ready ? "Not ready" : "I'm ready"}
+          </Button>
+          {isHost ? (
+            <Button
+              variant="danger"
+              disabled={!enoughPlayers}
+              onClick={() => game.send({ type: "start" })}
+            >
+              <Play size={15} /> Start the game
+            </Button>
+          ) : (
+            <span className="text-sm text-ink-dim">Waiting for the host to start…</span>
+          )}
+        </div>
+
+        <Panel title="How a round works">
+          <ol className="grid gap-3 sm:grid-cols-2">
+            {RULES_SUMMARY.map((r, i) => (
+              <li key={r.title} className="flex gap-3">
+                <span
+                  className={cx(
+                    "flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-bold",
+                    "bg-ronin-500/20 text-ronin-400",
+                  )}
+                >
+                  {i + 1}
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-ink">{r.title}</p>
+                  <p className="text-xs leading-relaxed text-ink-dim">{r.text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </Panel>
+      </div>
+    </div>
+  );
+}

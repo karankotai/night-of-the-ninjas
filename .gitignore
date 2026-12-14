@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.*
+*.log
+.DS_Store
+packages/client/public/assets/downloaded/
+
+# Copyrighted game material — not redistributed.
+*.pdf
