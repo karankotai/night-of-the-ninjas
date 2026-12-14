@@ -267,6 +267,8 @@ export class GameSession {
     this.nightPhaseIndex = 0;
     this.resetNightPhaseState();
     this.pushLog(`The Night falls. Phase 1: ${NIGHT_PHASES[0]}.`);
+    // Some phases have no eligible player at all — skip them without waiting.
+    this.maybeResolvePhase();
   }
 
   // ── The Night ────────────────────────────────────────────────────────────
@@ -369,6 +371,8 @@ export class GameSession {
     if (this.nightPhaseIndex < NIGHT_PHASES.length) {
       this.resetNightPhaseState();
       this.pushLog(`Phase ${this.nightPhaseIndex + 1}: ${this.currentNightPhase}.`);
+      // If nobody can act in the new phase either, keep advancing.
+      this.maybeResolvePhase();
     } else {
       this.beginReveal();
     }
