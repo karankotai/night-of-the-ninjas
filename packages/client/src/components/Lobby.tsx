@@ -116,6 +116,11 @@ export function Lobby({ game }: { game: GameApi }) {
               </li>
             ))}
           </ul>
+          <p className="mt-3 text-xs leading-relaxed text-ink-dim">
+            Play with {RULES.MIN_PLAYERS}–{pub.maxPlayers} ninjas — every two players adds a House
+            rank, and an odd count adds the lone Ronin. Share the code; friends can keep joining
+            until all {pub.maxPlayers} seats are full.
+          </p>
         </Panel>
 
         <div className="flex flex-wrap items-center gap-3">

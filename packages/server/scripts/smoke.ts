@@ -14,7 +14,7 @@ import {
 } from "@notn/shared";
 
 const URL = process.env.SERVER_URL ?? "ws://localhost:2567";
-const PLAYER_COUNT = 4;
+const PLAYER_COUNT = Number(process.env.PLAYERS ?? 4);
 const MAX_ROUNDS = 5;
 
 interface Conn {
