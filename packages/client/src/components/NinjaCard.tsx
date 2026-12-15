@@ -4,12 +4,15 @@ import { CARD_FACE } from "@/lib/theme";
 import { cx } from "@/lib/cx";
 
 /** Height of the illustration area, as a share of the card. */
-const ART_HEIGHT = "58%";
+const ART_HEIGHT = "56%";
 
 /**
  * A Ninja card, printed like a small woodblock: full-bleed ink silhouette,
  * a ragged washi paper edge, the name in a brush script, its category and rules.
- * Renders as a button when `onClick` is provided.
+ *
+ * Every inner dimension is expressed in `cqw` (percent of the card's own width)
+ * so a card looks identical whether it is a large hand card or a small one on
+ * the table — nothing overflows or needs zooming.
  */
 export function NinjaCard({
   cardId,
@@ -35,10 +38,11 @@ export function NinjaCard({
       type={onClick ? "button" : undefined}
       onClick={interactive ? onClick : undefined}
       disabled={onClick ? disabled || !interactive : undefined}
+      style={{ containerType: "inline-size" }}
       className={cx(
-        "washi group relative flex aspect-[5/7] w-full select-none flex-col overflow-hidden rounded-[13px] text-left",
+        "washi group relative flex aspect-[5/7] w-full select-none flex-col overflow-hidden rounded-[9%] text-left",
         "shadow-[0_14px_34px_-16px_rgba(0,0,0,0.95)] ring-1 ring-black/55 transition duration-200",
-        "before:pointer-events-none before:absolute before:inset-[5px] before:z-20 before:rounded-[9px] before:ring-1 before:ring-black/10",
+        "before:pointer-events-none before:absolute before:inset-[4%] before:z-20 before:rounded-[6%] before:ring-1 before:ring-black/10",
         interactive &&
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ronin-400 hover:-translate-y-1.5 hover:shadow-[0_26px_46px_-18px_rgba(0,0,0,0.98)]",
         selected && "-translate-y-1.5 ring-2 ring-ronin-400",
@@ -60,21 +64,28 @@ export function NinjaCard({
       </div>
 
       {/* Paper */}
-      <div className="relative flex flex-1 flex-col px-3 pb-2.5 pt-1.5">
-        <h3 className="font-script text-[21px] leading-[1.05] text-[#221b30]">{card.name}</h3>
-        <span className={cx("mt-0.5 text-[9px] font-bold uppercase tracking-[0.22em]", face.label)}>
+      <div className="relative flex flex-1 flex-col px-[7cqw] pb-[5cqw] pt-[3cqw]">
+        <h3 className="font-script text-[15cqw] font-semibold leading-[1.04] text-[#221b30]">
+          {card.name}
+        </h3>
+        <span
+          className={cx(
+            "mt-[1cqw] text-[6.2cqw] font-bold uppercase tracking-[0.18em]",
+            face.label,
+          )}
+        >
           {card.category.replace("_", " ")}
         </span>
-        <p className="mt-1.5 text-[10.5px] leading-snug text-[#453c58]">{card.text}</p>
+        <p className="mt-[2cqw] text-[7.8cqw] leading-[1.28] text-[#453c58]">{card.text}</p>
         {card.kills || card.reaction ? (
-          <div className="mt-auto flex flex-wrap items-center gap-1 pt-1.5">
+          <div className="mt-auto flex flex-wrap items-center gap-[2cqw] pt-[2cqw]">
             {card.kills ? (
-              <span className="rounded-full bg-crane-500/15 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-crane-600">
+              <span className="rounded-full bg-crane-500/15 px-[4cqw] py-[0.8cqw] text-[5.6cqw] font-bold uppercase tracking-wide text-crane-600">
                 Kill
               </span>
             ) : null}
             {card.reaction ? (
-              <span className="rounded-full bg-lotus-500/15 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-lotus-600">
+              <span className="rounded-full bg-lotus-500/15 px-[4cqw] py-[0.8cqw] text-[5.6cqw] font-bold uppercase tracking-wide text-lotus-600">
                 Reaction
               </span>
             ) : null}
@@ -85,13 +96,13 @@ export function NinjaCard({
       {/* Rank badge straddling the torn edge */}
       <span
         className={cx(
-          "absolute right-2.5 z-30 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full",
-          "font-display text-base font-bold shadow-md ring-2 ring-paper-50",
+          "absolute z-30 flex size-[26cqw] -translate-y-1/2 items-center justify-center rounded-full",
+          "right-[6cqw] font-display text-[12cqw] font-bold shadow-md ring-2 ring-paper-50",
           face.badge,
         )}
         style={{ top: ART_HEIGHT }}
       >
-        {isSpecial ? <Sparkles size={16} /> : card.rank}
+        {isSpecial ? <Sparkles style={{ width: "60%", height: "60%" }} /> : card.rank}
       </span>
     </Tag>
   );
@@ -104,7 +115,7 @@ function TornEdge() {
       aria-hidden
       viewBox="0 0 100 8"
       preserveAspectRatio="none"
-      className="absolute inset-x-0 bottom-0 h-3 w-full"
+      className="absolute inset-x-0 bottom-0 h-[7cqw] w-full"
     >
       <path
         fill="#f3e9d4"

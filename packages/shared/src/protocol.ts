@@ -29,6 +29,11 @@ export interface PublicPlayer {
    * (A player always knows their own total via `PrivateState.totalHonor`.)
    */
   honor: number | null;
+  /**
+   * Whether this player currently holds at least one Honor token. Others only
+   * ever learn this boolean — token count and values stay private.
+   */
+  hasHonor: boolean;
   /** Has this player committed their action for the current step/phase. */
   hasActed: boolean;
 }
@@ -41,6 +46,18 @@ export interface PlayedCard {
   targetSeat: number | null;
   /** Second target seat (Shapeshifter), if any. */
   targetSeat2?: number | null;
+}
+
+/** How a round ended, published at the House Reveal so the table can celebrate. */
+export interface RoundOutcome {
+  /** The House that took the round, or null if none did. */
+  winningHouse: House | null;
+  /** True when the Houses deadlocked and every survivor drew a token. */
+  tie: boolean;
+  /** True when a lone Ronin survived the round. */
+  roninSurvives: boolean;
+  /** Seats that earned an Honor token this round. */
+  honoredSeats: number[];
 }
 
 export interface PublicState {
@@ -65,6 +82,8 @@ export interface PublicState {
   deadline: number | null;
   /** Seats that reached 10+ Honor at the end of a round. */
   winnerSeats: number[];
+  /** How the round just ended, or null while a round is still in progress. */
+  roundResult: RoundOutcome | null;
 }
 
 /** Information a player learned privately (from a Spy/Mystic, etc.). */

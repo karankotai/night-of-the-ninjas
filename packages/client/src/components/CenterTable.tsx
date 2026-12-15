@@ -23,7 +23,7 @@ export function CenterTable({
         <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/50 to-transparent" />
       </div>
 
-      <div className="relative flex min-h-[9rem] flex-col items-center justify-center gap-3">
+      <div className="relative flex min-h-[11rem] flex-col items-center justify-center gap-3">
         {played.length === 0 ? (
           <p className="font-display text-sm text-ink-dim/70">The table is clear — cards land here.</p>
         ) : (
@@ -32,7 +32,7 @@ export function CenterTable({
               const card = getCard(p.cardId);
               return (
                 <li key={`${p.seat}-${p.cardId}-${i}`} className="flex flex-col items-center gap-1.5">
-                  <div className="animate-slam w-[clamp(72px,10vw,104px)]">
+                  <div className="animate-slam w-[clamp(84px,11vw,118px)]">
                     <NinjaCard cardId={p.cardId} onClick={() => onShowCard(p)} />
                   </div>
                   <span className="max-w-[9rem] truncate text-center text-[11px] text-ink-dim">

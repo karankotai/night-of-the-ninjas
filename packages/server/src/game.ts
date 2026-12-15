@@ -21,6 +21,7 @@ import {
   type PlayedCard,
   type PrivateState,
   type PublicState,
+  type RoundOutcome,
 } from "@notn/shared";
 
 interface Seat {
@@ -72,6 +73,8 @@ export class GameSession {
   private honorBag: number[] = [];
   private housePool: HouseDef[] = [];
   private winnerSeats: number[] = [];
+  /** How the last round ended (set at the Reveal, cleared on the next round). */
+  private roundResult: RoundOutcome | null = null;
   /** Ninja cards discarded to the center this round (for Grave Digger). */
   private discard: string[] = [];
   /** Seats whose House card has been publicly exposed this round. */
@@ -249,6 +252,7 @@ export class GameSession {
     this.played = [];
     this.draftPicks.clear();
     this.winnerSeats = [];
+    this.roundResult = null;
     this.discard = [];
     this.revealedSeats.clear();
 
@@ -705,7 +709,7 @@ export class GameSession {
     target.honor -= token;
     actor.tokens.push(token);
     actor.honor += token;
-    this.pushLog(`${actor.name} takes ${token} Honor from ${target.name}.`);
+    this.pushLog(`${actor.name} takes an Honor token from ${target.name}.`);
   }
 
   private makePeek(
@@ -747,7 +751,7 @@ export class GameSession {
         const token = this.honorBag.pop() ?? 2;
         target.tokens.push(token);
         target.honor += token;
-        this.pushLog(`${target.name} reveals the Martyr and claims ${token} Honor.`);
+        this.pushLog(`${target.name} reveals the Martyr and claims an Honor token.`);
       }
     }
     target.alive = false;
@@ -815,9 +819,19 @@ export class GameSession {
     if (result.roninSurvives) {
       for (const s of this.seats) {
         const def = this.houseDef(s.houseId!);
-        if (def?.house === "RONIN" && s.alive && !awarded.has(s.seat)) this.awardHonor(s);
+        if (def?.house === "RONIN" && s.alive && !awarded.has(s.seat)) {
+          this.awardHonor(s);
+          awarded.add(s.seat);
+        }
       }
     }
+
+    this.roundResult = {
+      winningHouse,
+      tie,
+      roninSurvives: result.roninSurvives,
+      honoredSeats: [...awarded],
+    };
 
     const totals = Object.fromEntries(this.seats.map((s) => [s.seat, s.honor]));
     this.winnerSeats = determineWinner(totals);
@@ -907,8 +921,10 @@ export class GameSession {
           revealedHouse: revealed && def ? def.house : null,
           revealedHouseId: revealed && def ? def.id : null,
           // Honor is secret until the game ends; each player knows their own
-          // total through their private view.
+          // total through their private view. Others only see whether a player
+          // is holding any Honor token at all.
           honor: this.phase === "GAME_OVER" ? s.honor : null,
+          hasHonor: s.tokens.length > 0,
           hasActed: !!s.committedCard || s.passed,
         };
       }),
@@ -920,6 +936,7 @@ export class GameSession {
       log: this.log,
       deadline: null,
       winnerSeats: this.winnerSeats,
+      roundResult: this.roundResult,
     };
   }
 

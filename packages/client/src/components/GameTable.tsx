@@ -12,7 +12,9 @@ import { Hand } from "./Hand";
 import { CenterTable } from "./CenterTable";
 import { ActionPrompt, type TargetState } from "./ActionPrompt";
 import { CardReveal } from "./CardReveal";
-import { HouseCrest } from "./HouseCrest";
+import { RoundResultOverlay } from "./RoundResultOverlay";
+import { HouseCard } from "./HouseCard";
+import { HonorToken } from "./HonorToken";
 import { PlayerSeat } from "./PlayerSeat";
 import { PhaseTracker } from "./PhaseTracker";
 import { EventLog } from "./EventLog";
@@ -35,6 +37,8 @@ export function GameTable({ game }: { game: GameApi }) {
   const [pickedTargets, setPickedTargets] = useState<number[]>([]);
   const [copied, setCopied] = useState(false);
   const [reveal, setReveal] = useState<{ card: PlayedCard; seq: number } | null>(null);
+  /** Round whose end-of-round result screen the player has dismissed. */
+  const [resultDismissed, setResultDismissed] = useState<number | null>(null);
   const seen = useRef({ round: 0, len: 0, dead: "", phase: "" });
   /** Private info discovered this game, surfaced to the player as it arrives. */
   const [peekQueue, setPeekQueue] = useState<PeekRecord[]>([]);
@@ -266,7 +270,12 @@ export function GameTable({ game }: { game: GameApi }) {
             {self ? (
               <div className="flex justify-center pt-1">
                 <div className="w-full max-w-xs">
-                  <PlayerSeat player={self} isSelf isTurn={selfIsTurn} />
+                  <PlayerSeat
+                    player={self}
+                    isSelf
+                    honorCount={priv.tokens.length}
+                    isTurn={selfIsTurn}
+                  />
                 </div>
               </div>
             ) : null}
@@ -299,15 +308,17 @@ export function GameTable({ game }: { game: GameApi }) {
           {/* ── Side column ────────────────────────────────────────── */}
           <aside className="flex flex-col gap-3">
             <Panel title="Your identity" icon={UserRound}>
-              <div className="flex items-center gap-3">
-                {priv.house ? (
-                  <HouseCrest house={priv.house} rank={priv.houseRank} size={52} />
-                ) : (
-                  <span className="flex size-[52px] items-center justify-center rounded-full bg-night-800 text-ink-dim ring-1 ring-white/10">
-                    ?
-                  </span>
-                )}
-                <div>
+              <div className="flex items-center gap-4">
+                <div className="w-[104px] shrink-0">
+                  {priv.house ? (
+                    <HouseCard house={priv.house} rank={priv.houseRank} />
+                  ) : (
+                    <span className="flex aspect-[5/7] w-full items-center justify-center rounded-2xl bg-night-800 text-2xl text-ink-dim ring-1 ring-white/10">
+                      ?
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0">
                   <p
                     className={cx(
                       "font-display text-lg font-bold",
@@ -319,19 +330,25 @@ export function GameTable({ game }: { game: GameApi }) {
                       <span className="text-ink-dim"> #{priv.houseRank}</span>
                     ) : null}
                   </p>
-                  <p className="text-xs text-ink-dim">
+                  <p className="mt-1 text-xs text-ink-dim">
                     {priv.house === "RONIN"
                       ? "Survive alone to earn Honor."
                       : "Win the round with your House to earn Honor."}
                   </p>
+                  <div className="mt-3 text-sm">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-ronin-300">
+                      <HonorToken size={20} /> {priv.totalHonor} Honor
+                    </span>
+                  </div>
                 </div>
               </div>
-              <div className="mt-3 flex items-center gap-4 border-t border-white/5 pt-3 text-sm">
-                <span className="font-semibold text-ronin-400">◆ {priv.totalHonor} Honor</span>
-                <span className="text-xs text-ink-dim">
-                  tokens: {priv.tokens.length ? priv.tokens.join(", ") : "–"}
-                </span>
-              </div>
+              {priv.tokens.length ? (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/5 pt-3">
+                  {priv.tokens.map((v, i) => (
+                    <HonorToken key={i} value={v} size={26} />
+                  ))}
+                </div>
+              ) : null}
             </Panel>
 
             <Panel title="Intel" icon={Eye}>
@@ -365,6 +382,17 @@ export function GameTable({ game }: { game: GameApi }) {
         nameOf={nameOf}
         onDismiss={() => setPeekQueue((q) => q.slice(1))}
       />
+      {pub.roundResult && (phase === "END" || phase === "GAME_OVER") && resultDismissed !== pub.round ? (
+        <RoundResultOverlay
+          pub={pub}
+          result={pub.roundResult}
+          nameOf={nameOf}
+          isHost={isHost}
+          onClose={() => setResultDismissed(pub.round)}
+          onNextRound={() => game.send({ type: "nextRound" })}
+          onRestart={() => game.send({ type: "restart" })}
+        />
+      ) : null}
     </div>
   );
 }
@@ -386,7 +414,11 @@ function peekDetail(pk: PeekRecord) {
   if (pk.tokenValue != null) {
     return (
       <>
-        holds a <span className="font-semibold text-ronin-400">◆ {pk.tokenValue}</span> Honor token
+        holds a{" "}
+        <span className="inline-flex items-center gap-1 align-middle font-semibold text-ronin-400">
+          <HonorToken value={pk.tokenValue} size={16} /> {pk.tokenValue}
+        </span>{" "}
+        Honor token
       </>
     );
   }

@@ -1,13 +1,10 @@
 import { useState } from "react";
 import { Loader2, LogIn, Plus } from "lucide-react";
 import type { GameApi } from "@/net/useGame";
-import { artUrl } from "@/lib/theme";
+import { HERO_ART } from "@/lib/theme";
 import { Button, Seal } from "./ui";
 
-const HERO = artUrl(
-  "moody japanese night, lone ninja silhouetted on a tiled rooftop beneath a huge full moon, drifting cherry blossom petals, distant pagoda, ink-wash style meets cinematic concept art, deep indigo violet and crimson palette, volumetric mist, highly detailed",
-  "landscape_16_9",
-);
+const HERO = HERO_ART;
 
 const inputClass =
   "w-full rounded-lg bg-night-950/70 px-3.5 py-2.5 text-sm text-ink ring-1 ring-white/10 outline-none transition placeholder:text-ink-dim/50 focus:ring-ronin-500/50";

@@ -1,8 +1,9 @@
 import type { PublicPlayer } from "@notn/shared";
-import { Bot, Check, Crown, Crosshair, EyeOff, Skull, WifiOff } from "lucide-react";
+import { Bot, Check, Crown, Crosshair, Skull, WifiOff } from "lucide-react";
 import { avatarUrl } from "@/lib/theme";
 import { cx } from "@/lib/cx";
 import { HouseCrest } from "./HouseCrest";
+import { HonorToken } from "./HonorToken";
 
 /** Parse the rank out of a House card id like `crane-3` (or 0 for `ronin`). */
 function rankFromHouseId(id: string | null): number | null {
@@ -18,6 +19,7 @@ function rankFromHouseId(id: string | null): number | null {
 export function PlayerSeat({
   player,
   isSelf,
+  honorCount,
   isTurn = false,
   targeting = false,
   onTarget,
@@ -25,6 +27,8 @@ export function PlayerSeat({
 }: {
   player: PublicPlayer;
   isSelf: boolean;
+  /** This player's own Honor-token count (only known for yourself). */
+  honorCount?: number;
   isTurn?: boolean;
   targeting?: boolean;
   onTarget?: () => void;
@@ -59,7 +63,7 @@ export function PlayerSeat({
             !player.alive && "grayscale",
           )}
         />
-        {/* House crest once revealed */}
+        {/* House crest, shown once the House is revealed */}
         {player.revealedHouse ? (
           <span className="absolute -bottom-1 -right-1 z-10">
             <HouseCrest
@@ -68,11 +72,7 @@ export function PlayerSeat({
               size={20}
             />
           </span>
-        ) : (
-          <span className="absolute -bottom-1 -right-1 z-10 flex size-5 items-center justify-center rounded-full bg-night-950 ring-1 ring-white/15">
-            <EyeOff size={11} className="text-ink-dim" strokeWidth={1.9} />
-          </span>
-        )}
+        ) : null}
       </span>
 
       <div className="min-w-0 flex-1">
@@ -88,12 +88,24 @@ export function PlayerSeat({
           {!player.connected ? <WifiOff size={13} className="shrink-0 text-crane-400" /> : null}
         </div>
         <div className="mt-0.5 flex items-center gap-2 text-[11px] text-ink-dim">
-          <span
-            className="inline-flex items-center gap-0.5 font-semibold text-ronin-400"
-            title={player.honor === null ? "Honor is secret until the game ends" : undefined}
-          >
-            ◆ {player.honor === null ? "?" : player.honor}
-          </span>
+          {isSelf ? (
+            <span
+              className="inline-flex items-center gap-1 font-semibold text-ronin-400"
+              title="Your Honor tokens"
+            >
+              <HonorToken size={15} /> {honorCount ?? 0}
+            </span>
+          ) : (
+            <span
+              className={cx(
+                "inline-flex items-center gap-1 font-semibold",
+                player.hasHonor ? "text-ronin-400" : "text-ink-dim/50",
+              )}
+              title={player.hasHonor ? "Holds an Honor token" : "No Honor token"}
+            >
+              <HonorToken size={15} dim={!player.hasHonor} /> {player.hasHonor ? "Honor" : "none"}
+            </span>
+          )}
           {player.alive ? (
             isTurn ? (
               <span className="inline-flex items-center gap-1 font-semibold text-ronin-300">

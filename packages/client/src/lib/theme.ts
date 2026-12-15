@@ -1,13 +1,4 @@
-import {
-  Bird,
-  Eye,
-  Flower2,
-  Skull,
-  Sparkles,
-  Swords,
-  Wand2,
-  type LucideIcon,
-} from "lucide-react";
+import { Eye, Skull, Sparkles, Swords, Wand2, type LucideIcon } from "lucide-react";
 import type { CardCategory, House, NightPhase, Phase } from "@notn/shared";
 
 /** Visual metadata for each Night phase. */
@@ -27,35 +18,57 @@ export const PHASE_META: Record<
   SHINOBI: { label: "Shinobi", blurb: "Reveal, then strike", icon: Swords, text: "text-blue-300" },
 };
 
-/** Visual metadata for each House side. */
+/** Visual metadata for each House side. The crest itself lives in `HouseCrest`. */
 export const HOUSE_META: Record<
   House,
-  { label: string; short: string; icon: LucideIcon; text: string; chip: string; ring: string }
+  { label: string; short: string; text: string; ring: string }
 > = {
   CRANE: {
     label: "House Crane",
     short: "Crane",
-    icon: Bird,
     text: "text-crane-400",
-    chip: "bg-crane-500/15",
-    ring: "ring-crane-500/40",
+    ring: "ring-crane-500/50",
   },
   LOTUS: {
     label: "House Lotus",
     short: "Lotus",
-    icon: Flower2,
     text: "text-lotus-400",
-    chip: "bg-lotus-500/15",
-    ring: "ring-lotus-500/40",
+    ring: "ring-lotus-500/50",
   },
   RONIN: {
     label: "Ronin",
     short: "Ronin",
-    icon: Swords,
     text: "text-ronin-400",
-    chip: "bg-ronin-500/15",
-    ring: "ring-ronin-500/40",
+    ring: "ring-ronin-500/50",
   },
+};
+
+/** Original generated family-crest ("kamon") emblems, one per House. */
+export const HOUSE_LOGO: Record<House, string> = {
+  CRANE: "/art/logo-crane.jpg",
+  LOTUS: "/art/logo-lotus.jpg",
+  RONIN: "/art/logo-ronin.jpg",
+};
+
+/** Original generated papercraft House identity cards, one per House side. */
+export const HOUSE_CARD: Record<House, string> = {
+  CRANE: "/art/house-crane.jpg",
+  LOTUS: "/art/house-lotus.jpg",
+  RONIN: "/art/house-ronin.jpg",
+};
+
+/** Ink colour for a House name printed on the card's paper band. */
+export const HOUSE_BAND: Record<House, string> = {
+  CRANE: "text-crane-600",
+  LOTUS: "text-lotus-600",
+  RONIN: "text-ronin-600",
+};
+
+/** Ink colour for the value stamped on an Honor token (2/3/4). */
+export const TOKEN_INK: Record<number, string> = {
+  2: "text-[#2f4fbf]",
+  3: "text-[#7b2fbf]",
+  4: "text-[#c0202f]",
 };
 
 export const STEP_LABEL: Record<Phase, string> = {
@@ -69,42 +82,22 @@ export const STEP_LABEL: Record<Phase, string> = {
 };
 
 /**
- * Build a URL for a generated, original illustration (thematic night art).
- * Used for hero/table/card art so we never ship copyrighted manual imagery.
+ * Original artwork shipped with the client (generated, no copyrighted imagery).
+ * Vite copies `public/` verbatim, and the server serves it from the same origin,
+ * so plain root-relative paths work in dev and in a single-service deploy.
  */
-export function artUrl(prompt: string, size: string): string {
-  return `https://coresg-normal.trae.ai/api/ide/v1/text_to_image?prompt=${encodeURIComponent(
-    prompt,
-  )}&image_size=${size}`;
-}
-
-/**
- * Generated ninja-portrait avatars — one archetype per seat, so a seat always
- * keeps the same face. Ukiyo-e ink silhouettes to match the card art.
- */
-const AVATAR_PROMPTS: string[] = [
-  "ukiyo-e woodblock portrait of a hooded ninja, ink-black silhouette, vermilion accent, plain paper background, no text",
-  "ukiyo-e woodblock portrait of a masked shinobi with a katana over the shoulder, indigo ink, waxing moon behind, no text",
-  "ukiyo-e woodblock portrait of a female kunoichi with a hairpin dagger, ink wash, pale gold background, no text",
-  "ukiyo-e woodblock portrait of a crouching ninja reading a scroll, charcoal ink, falling blossom, no text",
-  "ukiyo-e woodblock portrait of a stern samurai mask, deep indigo, crimson sun disc, no text",
-  "ukiyo-e woodblock portrait of a ninja with a straw hat and lantern, sepia ink, mist, no text",
-  "ukiyo-e woodblock portrait of a ninja mid-leap with twin blades, ink silhouette, moonlit blue, no text",
-  "ukiyo-e woodblock portrait of a hooded spy peering over a fan, ink lines, lotus pink accent, no text",
-  "ukiyo-e woodblock portrait of an old master ninja with a staff, ink wash, minimal, no text",
-  "ukiyo-e woodblock portrait of a masked ninja among reeds, ink silhouette, dusk orange, no text",
-  "ukiyo-e woodblock portrait of a ninja holding a smoking incense pot, ink, violet haze, no text",
-];
+export const HERO_ART = "/art/hero.jpg";
 
 /** Portrait for a seat — stable across reconnects and rounds. */
+const AVATAR_COUNT = 11;
 export function avatarUrl(seat: number): string {
-  const i = ((seat % AVATAR_PROMPTS.length) + AVATAR_PROMPTS.length) % AVATAR_PROMPTS.length;
-  return artUrl(AVATAR_PROMPTS[i], "square");
+  const i = ((seat % AVATAR_COUNT) + AVATAR_COUNT) % AVATAR_COUNT;
+  return `/art/avatar-${i}.jpg`;
 }
 
 /** Face design metadata for a Ninja card, keyed by category. */
 export interface CardFace {
-  /** Generated, original silhouette artwork for the category. */
+  /** Original generated artwork for the category. */
   art: string;
   /** Solid colours for the rank badge that straddles the torn edge. */
   badge: string;
@@ -112,54 +105,44 @@ export interface CardFace {
   label: string;
 }
 
-const SILHOUETTE = "Japanese ukiyo-e style silhouette illustration, ink-black figures, no text, no lettering";
+/** Category -> asset slug for the generated card art. */
+const CARD_ART_SLUG: Record<CardCategory, string> = {
+  SPY: "spy",
+  MYSTIC: "mystic",
+  TRICKSTER: "trickster",
+  BLIND_ASSASSIN: "blind-assassin",
+  SHINOBI: "shinobi",
+  SPECIAL: "special",
+};
 
 export const CARD_FACE: Record<CardCategory, CardFace> = {
   SPY: {
-    art: artUrl(
-      `${SILHOUETTE}, a cloaked spy crouched on a blossoming branch overlooking a moonlit temple garden, warm amber and gold sunset sky`,
-      "landscape_4_3",
-    ),
+    art: `/art/card-${CARD_ART_SLUG.SPY}.jpg`,
     badge: "bg-amber-400 text-night-950",
     label: "text-amber-700",
   },
   MYSTIC: {
-    art: artUrl(
-      `${SILHOUETTE}, a mystic meditating before a glowing orb beneath a giant full moon, drifting mist, violet and indigo palette`,
-      "landscape_4_3",
-    ),
+    art: `/art/card-${CARD_ART_SLUG.MYSTIC}.jpg`,
     badge: "bg-violet-500 text-white",
     label: "text-violet-700",
   },
   TRICKSTER: {
-    art: artUrl(
-      `${SILHOUETTE}, a masked trickster perched atop a lantern-lit shrine gate with crows scattering, crimson and magenta sky`,
-      "landscape_4_3",
-    ),
+    art: `/art/card-${CARD_ART_SLUG.TRICKSTER}.jpg`,
     badge: "bg-red-600 text-white",
     label: "text-red-700",
   },
   BLIND_ASSASSIN: {
-    art: artUrl(
-      `${SILHOUETTE}, a hooded assassin raising a katana under a dark eclipse, deep charcoal and ash-grey palette`,
-      "landscape_4_3",
-    ),
+    art: `/art/card-${CARD_ART_SLUG.BLIND_ASSASSIN}.jpg`,
     badge: "bg-slate-800 text-white",
     label: "text-slate-700",
   },
   SHINOBI: {
-    art: artUrl(
-      `${SILHOUETTE}, a shinobi standing before a great torii gate under a huge moon, deep blue night, pine branches`,
-      "landscape_4_3",
-    ),
+    art: `/art/card-${CARD_ART_SLUG.SHINOBI}.jpg`,
     badge: "bg-blue-600 text-white",
     label: "text-blue-700",
   },
   SPECIAL: {
-    art: artUrl(
-      `${SILHOUETTE}, an enigmatic robed figure holding a paper lantern in the dark, pale gold and slate palette`,
-      "landscape_4_3",
-    ),
+    art: `/art/card-${CARD_ART_SLUG.SPECIAL}.jpg`,
     badge: "bg-stone-600 text-white",
     label: "text-stone-600",
   },

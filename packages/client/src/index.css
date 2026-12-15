@@ -6,9 +6,9 @@
    indigo, gold leaf) · Mincho serif + brush script.
    ───────────────────────────────────────────────────────────────────────── */
 @theme {
-  --font-display: "Shippori Mincho", ui-serif, Georgia, serif;
+  --font-display: "Zen Old Mincho", ui-serif, Georgia, serif;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-script: "Yuji Syuku", "Shippori Mincho", serif;
+  --font-script: "Zen Old Mincho", ui-serif, Georgia, serif;
 
   /* Night — sumi ink over indigo */
   --color-night-950: #07060e;
