@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Check, CheckCircle2, Copy, LogOut, Play, Users } from "lucide-react";
+import { Bot, Check, CheckCircle2, Copy, LogOut, Play, Users, X } from "lucide-react";
 import { RULES } from "@notn/shared";
 import type { GameApi } from "@/net/useGame";
+import { avatarUrl } from "@/lib/theme";
 import { cx } from "@/lib/cx";
-import { Button, Panel, Pill } from "./ui";
+import { Button, Panel, Pill, Seal } from "./ui";
 
 const RULES_SUMMARY: Array<{ title: string; text: string }> = [
   { title: "Draft", text: "Deal 3 cards. Keep 1, pass the rest left, keep 1 more — your hand holds 2." },
@@ -33,16 +34,18 @@ export function Lobby({ game }: { game: GameApi }) {
   };
 
   return (
-    <div className="min-h-screen bg-table">
+    <div className="bg-scene min-h-screen text-ink">
+      <div aria-hidden className="grain" />
       <div className="mx-auto flex max-w-3xl flex-col gap-5 p-5 lg:p-8">
-        <header className="flex flex-wrap items-start justify-between gap-4">
+        <header className="flex flex-wrap items-center gap-3">
+          <Seal size={34} />
           <div>
-            <p className="font-display text-xs font-semibold uppercase tracking-[0.3em] text-ronin-400">
+            <p className="font-display text-[11px] font-semibold uppercase tracking-[0.3em] text-ronin-400">
               Lobby
             </p>
-            <h1 className="font-display text-3xl font-black text-ink">Night of the Ninja</h1>
+            <h1 className="font-display text-2xl font-black text-ink">Night of the Ninja</h1>
           </div>
-          <Button variant="subtle" onClick={game.leave}>
+          <Button variant="subtle" className="ml-auto" onClick={game.leave}>
             <LogOut size={15} /> Leave
           </Button>
         </header>
@@ -82,11 +85,20 @@ export function Lobby({ game }: { game: GameApi }) {
             {pub.players.map((p) => (
               <li
                 key={p.seat}
-                className="flex items-center gap-3 rounded-xl bg-night-800/60 px-3 py-2.5 ring-1 ring-white/5"
+                className={cx(
+                  "flex items-center gap-3 rounded-xl px-3 py-2.5 ring-1",
+                  p.seat === priv.seat
+                    ? "bg-ronin-500/[0.08] ring-ronin-500/40"
+                    : "bg-night-800/60 ring-white/5",
+                )}
               >
-                <span className="flex size-7 items-center justify-center rounded-full bg-night-950 text-xs font-bold text-ink-dim ring-1 ring-white/10">
-                  {p.seat + 1}
-                </span>
+                <img
+                  src={avatarUrl(p.seat)}
+                  alt=""
+                  loading="lazy"
+                  draggable={false}
+                  className="size-8 shrink-0 rounded-full object-cover ring-1 ring-white/15"
+                />
                 <span className="flex-1 truncate font-medium text-ink">
                   {p.name}
                   {p.seat === priv.seat ? (
@@ -94,8 +106,26 @@ export function Lobby({ game }: { game: GameApi }) {
                       you
                     </span>
                   ) : null}
+                  {p.isHost ? (
+                    <span className="ml-2 rounded bg-ronin-500/20 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-ronin-400">
+                      host
+                    </span>
+                  ) : null}
+                  {p.isBot ? (
+                    <span className="ml-2 inline-flex items-center gap-1 rounded bg-ronin-500/20 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-ronin-400">
+                      <Bot size={11} /> bot
+                    </span>
+                  ) : null}
                 </span>
-                {p.ready ? (
+                {isHost && p.isBot ? (
+                  <button
+                    onClick={() => game.send({ type: "removeBot", seat: p.seat })}
+                    className="rounded-md p-1 text-ink-dim/60 transition hover:bg-white/10 hover:text-ink"
+                    aria-label={`Remove ${p.name}`}
+                  >
+                    <X size={14} />
+                  </button>
+                ) : p.ready ? (
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-lotus-400">
                     <CheckCircle2 size={14} /> ready
                   </span>
@@ -109,7 +139,7 @@ export function Lobby({ game }: { game: GameApi }) {
                 key={`empty-${i}`}
                 className="flex items-center gap-3 rounded-xl border border-dashed border-white/10 px-3 py-2.5 text-sm text-ink-dim/40"
               >
-                <span className="flex size-7 items-center justify-center rounded-full ring-1 ring-white/10">
+                <span className="flex size-8 items-center justify-center rounded-full ring-1 ring-white/10">
                   +
                 </span>
                 Empty seat
@@ -141,6 +171,15 @@ export function Lobby({ game }: { game: GameApi }) {
           ) : (
             <span className="text-sm text-ink-dim">Waiting for the host to start…</span>
           )}
+          {isHost ? (
+            <Button
+              variant="subtle"
+              disabled={count >= pub.maxPlayers}
+              onClick={() => game.send({ type: "addBot" })}
+            >
+              <Bot size={15} /> Add bot
+            </Button>
+          ) : null}
         </div>
 
         <Panel title="How a round works">

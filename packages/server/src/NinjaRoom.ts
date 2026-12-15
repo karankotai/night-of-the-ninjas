@@ -1,5 +1,5 @@
 import { Room, type Client } from "@colyseus/core";
-import type { ClientMessage } from "@notn/shared";
+import { planForCard, type ClientMessage } from "@notn/shared";
 import { GameSession } from "./game";
 
 /** Generate a short, human-friendly room code (no ambiguous characters). */
@@ -40,6 +40,9 @@ export class NinjaRoom extends Room {
     this.onMessage("action", (client: Client, message: ClientMessage) => {
       this.handleAction(client, message);
     });
+
+    // Drive the bots: on a short beat, let every bot take its legal action.
+    this.clock.setInterval(() => this.runBots(), 700);
   }
 
   onJoin(client: Client, options: { name?: string } = {}) {
@@ -82,11 +85,13 @@ export class NinjaRoom extends Room {
             msg.cardId,
             msg.targetSeat,
             msg.targetSeat2,
-            msg.choice,
           );
           break;
         case "nightPass":
           this.session.nightPass(client.sessionId);
+          break;
+        case "promptAnswer":
+          this.session.answerPrompt(client.sessionId, msg.value);
           break;
         case "nextRound":
           this.session.nextRound(client.sessionId);
@@ -94,11 +99,79 @@ export class NinjaRoom extends Room {
         case "restart":
           this.session.start(client.sessionId);
           break;
+        case "addBot":
+          this.session.addBot(client.sessionId);
+          break;
+        case "removeBot":
+          this.session.removeBot(client.sessionId, msg.seat);
+          break;
       }
       this.pushState();
     } catch (err) {
       client.send("toast", { kind: "error", text: (err as Error).message });
     }
+  }
+
+  /**
+   * Let every bot seat take one legal action for the current step. Bots reuse
+   * the same public/private views a real client sees, so they only ever act on
+   * information they are allowed to have.
+   */
+  private runBots() {
+    const ids = this.session.botIds();
+    if (ids.length === 0) return;
+    let acted = false;
+    for (const id of ids) {
+      try {
+        acted = this.botAct(id) || acted;
+      } catch {
+        // Illegal/duplicate actions are simply skipped on the next beat.
+      }
+    }
+    if (acted) this.pushState();
+  }
+
+  /** Decide and submit one move for a single bot. Returns true if it acted. */
+  private botAct(id: string): boolean {
+    const pub = this.session.publicState();
+    const priv = this.session.privateStateOf(id);
+
+    // A pending decision parks resolution — answer it before anything else.
+    if (priv.pending) {
+      const opts = priv.pending.options;
+      if (opts.length === 0) return false;
+      const pick = opts[Math.floor(Math.random() * opts.length)];
+      this.session.answerPrompt(id, pick.value);
+      return true;
+    }
+
+    if (pub.phase === "DRAFT" && priv.legalCards.length > 0) {
+      this.session.draftPick(id, priv.legalCards[0]);
+      return true;
+    }
+
+    if (pub.phase === "NIGHT" && priv.mustAct) {
+      const cardId = priv.legalCards[0];
+      if (!cardId) return false;
+      const plan = planForCard(cardId);
+      const others = pub.players
+        .filter((p) => p.seat !== priv.seat && p.alive)
+        .map((p) => p.seat)
+        .sort(() => Math.random() - 0.5);
+      if (plan.targets > others.length) {
+        this.session.nightPass(id);
+        return true;
+      }
+      this.session.nightPlay(
+        id,
+        cardId,
+        plan.targets >= 1 ? others[0] : undefined,
+        plan.targets >= 2 ? others[1] : undefined,
+      );
+      return true;
+    }
+
+    return false;
   }
 
   /** Broadcast the public view to all, and each client's private view to them. */

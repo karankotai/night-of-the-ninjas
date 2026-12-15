@@ -17,12 +17,18 @@ export interface PublicPlayer {
   connected: boolean;
   ready: boolean;
   isHost: boolean;
+  /** True for a computer-controlled seat the host filled. */
+  isBot: boolean;
   alive: boolean;
   /** The House side, but only once revealed (null while secret). */
   revealedHouse: House | null;
   /** The revealed House card id, once revealed. */
   revealedHouseId: string | null;
-  honor: number;
+  /**
+   * Honor total, kept secret during play — `null` until the game is over.
+   * (A player always knows their own total via `PrivateState.totalHonor`.)
+   */
+  honor: number | null;
   /** Has this player committed their action for the current step/phase. */
   hasActed: boolean;
 }
@@ -35,8 +41,6 @@ export interface PlayedCard {
   targetSeat: number | null;
   /** Second target seat (Shapeshifter), if any. */
   targetSeat2?: number | null;
-  /** Whether the player accepted an optional ("you may…") part of the effect. */
-  choice?: boolean;
 }
 
 export interface PublicState {
@@ -72,6 +76,27 @@ export interface PeekRecord {
   /** Rank printed on the target's House card (1..5; 0 for the Ronin). */
   houseRank: number | null;
   cardName?: string;
+  /** Value of an Honor token the peek looked at (Spirit Merchant), if any. */
+  tokenValue?: number | null;
+}
+
+/** One button on a pending decision the server is waiting on. */
+export interface PromptOption {
+  value: string;
+  label: string;
+  /** A Ninja card to preview as part of the decision (Grave Digger), if any. */
+  cardId?: string;
+}
+
+/**
+ * A decision the server is blocked on (a "you may…" clause). Resolution stays
+ * paused until the owning player answers with a `promptAnswer` message.
+ */
+export interface PendingPrompt {
+  id: string;
+  title: string;
+  detail?: string;
+  options: PromptOption[];
 }
 
 export interface PrivateState {
@@ -102,6 +127,8 @@ export interface PrivateState {
   needsTarget: boolean;
   /** Whether this player still has to act this step. */
   mustAct: boolean;
+  /** A decision the server is waiting on from this player, if any. */
+  pending: PendingPrompt | null;
 }
 
 export type ClientMessage =
@@ -109,10 +136,13 @@ export type ClientMessage =
   | { type: "ready"; ready: boolean }
   | { type: "start" }
   | { type: "draftPick"; cardId: string }
-  | { type: "nightPlay"; cardId: string; targetSeat?: number; targetSeat2?: number; choice?: boolean }
+  | { type: "nightPlay"; cardId: string; targetSeat?: number; targetSeat2?: number }
   | { type: "nightPass" }
+  | { type: "promptAnswer"; value: string }
   | { type: "nextRound" }
-  | { type: "restart" };
+  | { type: "restart" }
+  | { type: "addBot" }
+  | { type: "removeBot"; seat: number };
 
 export interface ServerMessages {
   public: PublicState;

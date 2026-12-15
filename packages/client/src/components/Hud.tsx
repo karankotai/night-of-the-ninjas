@@ -1,0 +1,62 @@
+import { useEffect, useState } from "react";
+import { Check, Copy, LogOut, Volume2, VolumeX } from "lucide-react";
+import type { PublicState } from "@notn/shared";
+import { isMuted, onMutedChange, setMuted, sfx } from "@/lib/sound";
+import { Button, Pill, Seal } from "./ui";
+
+/** Global sound on/off toggle — clicking it also unlocks the AudioContext. */
+export function SoundToggle() {
+  const [muted, setM] = useState(isMuted());
+  useEffect(() => onMutedChange(setM), []);
+  return (
+    <button
+      type="button"
+      title={muted ? "Unmute" : "Mute"}
+      aria-label={muted ? "Unmute" : "Mute"}
+      onClick={() => {
+        const next = !muted;
+        setMuted(next);
+        if (!next) sfx.flip();
+      }}
+      className="inline-flex size-8 items-center justify-center rounded-lg bg-white/5 text-ink-dim ring-1 ring-white/10 transition hover:text-ink"
+    >
+      {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+    </button>
+  );
+}
+
+/** The table's top bar: title, round, room code, sound and leave. */
+export function Hud({
+  pub,
+  copied,
+  onCopy,
+  onLeave,
+}: {
+  pub: PublicState;
+  copied: boolean;
+  onCopy: () => void;
+  onLeave: () => void;
+}) {
+  return (
+    <header className="flex flex-wrap items-center gap-3">
+      <Seal size={30} />
+      <span className="font-display text-lg font-black text-ink">Night of the Ninja</span>
+      <Pill className="bg-white/10 text-ink-dim">Round {pub.round || "–"}</Pill>
+      <div className="ml-auto flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onCopy}
+          title="Copy room code"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-night-800/80 px-2.5 py-1.5 text-xs font-semibold text-ink-dim ring-1 ring-white/10 transition hover:text-ink"
+        >
+          {copied ? <Check size={13} className="text-lotus-400" /> : <Copy size={13} />}
+          {pub.roomCode}
+        </button>
+        <SoundToggle />
+        <Button variant="subtle" onClick={onLeave}>
+          <LogOut size={15} /> Leave
+        </Button>
+      </div>
+    </header>
+  );
+}

@@ -1,17 +1,33 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Crosshair, Eye, LogOut, ScrollText, Users, X } from "lucide-react";
+import { Eye, ScrollText, UserRound } from "lucide-react";
 import { getCard, planForCard } from "@notn/shared";
-import type { PlayedCard } from "@notn/shared";
+import type { PeekRecord, PlayedCard } from "@notn/shared";
 import type { GameApi } from "@/net/useGame";
-import { HOUSE_META, STEP_LABEL } from "@/lib/theme";
+import { HOUSE_META } from "@/lib/theme";
 import { cx } from "@/lib/cx";
+import { sfx } from "@/lib/sound";
 import { Button, Panel, Pill } from "./ui";
-import { ActionArea } from "./ActionArea";
+import { Hud } from "./Hud";
+import { Hand } from "./Hand";
+import { CenterTable } from "./CenterTable";
+import { ActionPrompt, type TargetState } from "./ActionPrompt";
 import { CardReveal } from "./CardReveal";
 import { HouseCrest } from "./HouseCrest";
 import { PlayerSeat } from "./PlayerSeat";
 import { PhaseTracker } from "./PhaseTracker";
 import { EventLog } from "./EventLog";
+
+/** Lay a seat out on the upper arc of the round table (percentages of the box). */
+function arcPos(i: number, n: number) {
+  const t = (i + 1) / (n + 1);
+  const deg = 180 * (1 - t);
+  const rad = (deg * Math.PI) / 180;
+  return {
+    x: 50 + 40 * Math.cos(rad),
+    y: 8 + 30 * (1 - Math.sin(rad)),
+    rot: (90 - deg) * 0.06,
+  };
+}
 
 export function GameTable({ game }: { game: GameApi }) {
   const { pub, priv } = game;
@@ -19,7 +35,10 @@ export function GameTable({ game }: { game: GameApi }) {
   const [pickedTargets, setPickedTargets] = useState<number[]>([]);
   const [copied, setCopied] = useState(false);
   const [reveal, setReveal] = useState<{ card: PlayedCard; seq: number } | null>(null);
-  const seenPlays = useRef({ round: 0, len: 0 });
+  const seen = useRef({ round: 0, len: 0, dead: "", phase: "" });
+  /** Private info discovered this game, surfaced to the player as it arrives. */
+  const [peekQueue, setPeekQueue] = useState<PeekRecord[]>([]);
+  const peekSeen = useRef<number | null>(null);
 
   // Clear any pending target selection whenever the step advances.
   const stepKey = pub ? `${pub.phase}:${pub.draftStep}:${pub.nightPhaseIndex}:${pub.round}` : "";
@@ -28,21 +47,55 @@ export function GameTable({ game }: { game: GameApi }) {
     setPickedTargets([]);
   }, [stepKey]);
 
-  // Reveal each newly played card, face-up, to the whole table.
+  // Reveal newly played cards and fire the matching sound cues.
   useEffect(() => {
     if (!pub) return;
+    const p = seen.current;
     const len = pub.played.length;
-    const prev = seenPlays.current;
-    if (pub.round !== prev.round || len < prev.len) {
-      seenPlays.current = { round: pub.round, len };
-      return;
-    }
-    if (len > prev.len) {
+    const sameRound = pub.round === p.round;
+
+    if (!sameRound) sfx.gong();
+
+    if (sameRound && len > p.len) {
       const card = pub.played[len - 1];
       if (card) setReveal((r) => ({ card, seq: (r?.seq ?? 0) + 1 }));
-      seenPlays.current = { round: pub.round, len };
+      sfx.play();
     }
+
+    const dead = pub.players
+      .filter((pl) => !pl.alive)
+      .map((pl) => pl.seat)
+      .sort()
+      .join(",");
+    if (sameRound && dead.length > p.dead.length) sfx.slash();
+
+    if (sameRound && pub.phase !== p.phase) {
+      if (pub.phase === "END") sfx.honor();
+      if (pub.phase === "GAME_OVER") sfx.victory();
+    }
+
+    seen.current = { round: pub.round, len, dead, phase: pub.phase };
   }, [pub]);
+
+  // Surface private reveals (Spy, Mystic, Spirit Merchant, …) to the player the
+  // moment they arrive — not just quietly in the Intel panel.
+  useEffect(() => {
+    if (!priv) return;
+    const total = priv.peeks.length;
+    if (peekSeen.current === null) {
+      // First view (fresh mount / reconnect): don't replay anything already known.
+      peekSeen.current = total;
+      return;
+    }
+    if (total > peekSeen.current) {
+      const fresh = priv.peeks.slice(peekSeen.current);
+      setPeekQueue((q) => [...q, ...fresh]);
+    } else if (total < peekSeen.current) {
+      // Peeks reset at the start of each round.
+      setPeekQueue([]);
+    }
+    peekSeen.current = total;
+  }, [priv]);
 
   if (!pub || !priv) return null;
 
@@ -52,6 +105,7 @@ export function GameTable({ game }: { game: GameApi }) {
   const plan = pendingCardId ? planForCard(pendingCardId) : null;
   const targeting = pendingCardId !== null;
   const allTargetsPicked = plan ? pickedTargets.length >= plan.targets : false;
+
   const nameOf = (seat: number) =>
     pub.players.find((p) => p.seat === seat)?.name ?? `Seat ${seat + 1}`;
 
@@ -70,13 +124,12 @@ export function GameTable({ game }: { game: GameApi }) {
     setPickedTargets([]);
   };
 
-  const sendPlay = (cardId: string, targets: number[], choice?: boolean) => {
+  const sendPlay = (cardId: string, targets: number[]) => {
     game.send({
       type: "nightPlay",
       cardId,
       targetSeat: targets[0],
       targetSeat2: targets[1],
-      choice,
     });
     clearPending();
   };
@@ -103,34 +156,61 @@ export function GameTable({ game }: { game: GameApi }) {
       setPickedTargets(next);
       return;
     }
-    // Enough targets chosen.
-    if (plan.optional) {
-      setPickedTargets(next); // wait for the yes/no decision below
-      return;
-    }
+    // Enough targets chosen — the play goes out (decisions happen server-side).
     sendPlay(pendingCardId, next);
   };
 
+  // ── Hand wiring ────────────────────────────────────────────────────────
+  const draftLocked = priv.draftPick !== null;
+  const handCards = priv.hand;
+  const handPlayable =
+    phase === "DRAFT"
+      ? new Set(draftLocked ? [priv.draftPick as string] : priv.hand)
+      : priv.mustAct
+        ? new Set(priv.legalCards)
+        : new Set<string>();
+  const handSelected = phase === "DRAFT" ? priv.draftPick : pendingCardId;
+  const onHandCard = (id: string) => {
+    if (phase === "DRAFT") {
+      if (!draftLocked) {
+        sfx.flip();
+        game.send({ type: "draftPick", cardId: id });
+      }
+      return;
+    }
+    onPlayCard(id);
+  };
+
+  const targetState: TargetState | null =
+    pendingCardId && plan
+      ? {
+          cardName: getCard(pendingCardId).name,
+          needed: plan.targets,
+          picked: pickedTargets,
+        }
+      : null;
+
+  const opponents = pub.players
+    .filter((p) => p.seat !== priv.seat)
+    .sort((a, b) => a.seat - b.seat);
+  const nOpp = opponents.length;
+  const selfIsTurn = phase === "NIGHT" && priv.mustAct;
+
+  const seatProps = (p: (typeof pub.players)[number], size: "md" | "sm") => ({
+    player: p,
+    isSelf: false,
+    isTurn: false,
+    size,
+    targeting:
+      targeting && !allTargetsPicked && p.alive && !pickedTargets.includes(p.seat),
+    onTarget: () => chooseTarget(p.seat),
+  });
+
   return (
-    <div className="min-h-screen bg-table pb-10">
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 p-4 lg:p-6">
-        {/* ── Top bar ───────────────────────────────────────────────── */}
-        <header className="flex flex-wrap items-center gap-3">
-          <span className="font-display text-lg font-black text-ink">Night of the Ninja</span>
-          <Pill className="bg-white/10 text-ink-dim">Round {pub.round || "–"}</Pill>
-          <button
-            type="button"
-            onClick={copyCode}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-night-800/80 px-2.5 py-1.5 text-xs font-semibold text-ink-dim ring-1 ring-white/10 transition hover:text-ink"
-            title="Copy room code"
-          >
-            {copied ? <Check size={13} className="text-lotus-400" /> : <Copy size={13} />}
-            {pub.roomCode}
-          </button>
-          <Button variant="subtle" className="ml-auto" onClick={game.leave}>
-            <LogOut size={15} /> Leave
-          </Button>
-        </header>
+    <div className="bg-scene min-h-screen text-ink">
+      <div aria-hidden className="grain" />
+      <div className="mx-auto flex min-h-screen max-w-6xl flex-col gap-3 p-3 lg:p-5">
+        <Hud pub={pub} copied={copied} onCopy={copyCode} onLeave={game.leave} />
 
         <Panel>
           <PhaseTracker
@@ -141,134 +221,84 @@ export function GameTable({ game }: { game: GameApi }) {
           />
         </Panel>
 
-        <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
-          {/* ── Main column ────────────────────────────────────────── */}
-          <main className="flex flex-col gap-4">
-            {pub.played.length > 0 ? (
-              <Panel title="On the table" icon={ScrollText}>
-                <ul className="flex flex-wrap gap-2">
-                  {pub.played.map((p, i) => (
-                    <li key={`${p.seat}-${p.cardId}-${i}`}>
-                      <button
-                        type="button"
-                        title="Show the card"
-                        onClick={() => setReveal((r) => ({ card: p, seq: (r?.seq ?? 0) + 1 }))}
-                        className="flex items-center gap-1.5 rounded-lg bg-night-800/70 px-2.5 py-1.5 text-xs ring-1 ring-white/5 transition hover:bg-night-700/70"
-                      >
-                        <span className="font-medium text-ink">{nameOf(p.seat)}</span>
-                        <span className="text-ink-dim">played</span>
-                        <span className="font-semibold text-ronin-400">{p.cardName}</span>
-                        {p.targetSeat !== null ? (
-                          <span className="text-ink-dim">
-                            on <span className="text-ink">{nameOf(p.targetSeat)}</span>
-                          </span>
-                        ) : null}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </Panel>
+        <div className="grid gap-3 lg:grid-cols-[1fr_19rem]">
+          {/* ── The table ──────────────────────────────────────────── */}
+          <main className="flex flex-col gap-3">
+            {/* Opponents on the upper arc (desktop) */}
+            <div className="relative mx-auto hidden h-[280px] w-full lg:block">
+              {opponents.map((p, i) => {
+                const { x, y, rot } = arcPos(i, nOpp);
+                return (
+                  <div
+                    key={p.seat}
+                    className="animate-deal absolute"
+                    style={{
+                      left: `${x}%`,
+                      top: `${y}%`,
+                      width: "clamp(134px, 13vw, 172px)",
+                      transform: `translate(-50%, -50%) rotate(${rot}deg)`,
+                      animationDelay: `${i * 45}ms`,
+                    }}
+                  >
+                    <PlayerSeat {...seatProps(p, "md")} />
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Opponents, compact (mobile / tablet) */}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden">
+              {opponents.map((p, i) => (
+                <div key={p.seat} className="animate-deal" style={{ animationDelay: `${i * 35}ms` }}>
+                  <PlayerSeat {...seatProps(p, "sm")} />
+                </div>
+              ))}
+            </div>
+
+            {/* The center of the table */}
+            <CenterTable
+              played={pub.played}
+              nameOf={nameOf}
+              onShowCard={(c) => setReveal((r) => ({ card: c, seq: (r?.seq ?? 0) + 1 }))}
+            />
+
+            {/* You, seated at the bottom */}
+            {self ? (
+              <div className="flex justify-center pt-1">
+                <div className="w-full max-w-xs">
+                  <PlayerSeat player={self} isSelf isTurn={selfIsTurn} />
+                </div>
+              </div>
             ) : null}
 
-            <Panel title={`Ninjas (${pub.players.length})`} icon={Users}>
-              {targeting && plan ? (
-                <div className="mb-3 rounded-xl bg-amber-400/10 px-3 py-2 text-sm text-amber-200 ring-1 ring-amber-400/30">
-                  <div className="flex items-center gap-2">
-                    <Crosshair size={15} />
-                    <span>
-                      {allTargetsPicked ? (
-                        <>
-                          Chosen for{" "}
-                          <span className="font-semibold">{getCard(pendingCardId!).name}</span>:{" "}
-                          <span className="font-semibold">
-                            {pickedTargets.map(nameOf).join(" & ")}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          Choose target {pickedTargets.length + 1} of {plan.targets} for{" "}
-                          <span className="font-semibold">{getCard(pendingCardId!).name}</span>
-                          {pickedTargets.length > 0 ? (
-                            <span className="text-amber-200/70">
-                              {" "}
-                              (so far: {pickedTargets.map(nameOf).join(", ")})
-                            </span>
-                          ) : null}
-                        </>
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-ink-dim hover:text-ink"
-                      onClick={clearPending}
-                    >
-                      <X size={13} /> Cancel
-                    </button>
-                  </div>
-                  {allTargetsPicked && plan.optional ? (
-                    <div className="mt-2 flex items-center gap-2 border-t border-amber-400/20 pt-2">
-                      <span className="text-amber-100/90">{plan.optional}?</span>
-                      <Button
-                        variant="primary"
-                        className="ml-auto"
-                        onClick={() => sendPlay(pendingCardId!, pickedTargets, true)}
-                      >
-                        Yes
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        onClick={() => sendPlay(pendingCardId!, pickedTargets, false)}
-                      >
-                        Skip
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-              <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-                {pub.players.map((p) => (
-                  <PlayerSeat
-                    key={p.seat}
-                    player={p}
-                    isSelf={p.seat === priv.seat}
-                    targeting={
-                      targeting &&
-                      !allTargetsPicked &&
-                      p.seat !== priv.seat &&
-                      p.alive &&
-                      !pickedTargets.includes(p.seat)
-                    }
-                    onTarget={() => chooseTarget(p.seat)}
-                  />
-                ))}
-              </div>
-            </Panel>
-
-            <Panel
-              title={
-                phase === "DRAFT"
-                  ? "Draft your hand"
-                  : phase === "NIGHT"
-                    ? "Play a card"
-                    : STEP_LABEL[phase]
-              }
-              icon={phase === "NIGHT" ? Eye : undefined}
-            >
-              <ActionArea
+            {/* What to do right now */}
+            <Panel>
+              <ActionPrompt
                 pub={pub}
                 priv={priv}
                 isHost={isHost}
                 nameOf={nameOf}
-                pendingCardId={pendingCardId}
-                onPlayCard={onPlayCard}
+                target={targetState}
+                onCancelTargeting={clearPending}
                 send={game.send}
               />
             </Panel>
+
+            {/* Your hand */}
+            {phase === "DRAFT" || phase === "NIGHT" ? (
+              <Hand
+                cards={handCards}
+                playable={handPlayable}
+                selectedId={handSelected}
+                onCard={onHandCard}
+                label={phase === "DRAFT" ? "Draft — keep one" : "Your hand"}
+              />
+            ) : null}
           </main>
 
           {/* ── Side column ────────────────────────────────────────── */}
-          <aside className="flex flex-col gap-4">
-            <Panel title="Your identity">
+          <aside className="flex flex-col gap-3">
+            <Panel title="Your identity" icon={UserRound}>
               <div className="flex items-center gap-3">
                 {priv.house ? (
                   <HouseCrest house={priv.house} rank={priv.houseRank} size={52} />
@@ -315,19 +345,7 @@ export function GameTable({ game }: { game: GameApi }) {
                         <Pill className="bg-white/10 text-ink-dim">{pk.source}</Pill>
                         <span className="text-ink">{nameOf(pk.targetSeat)}</span>
                       </div>
-                      <p className="mt-1 text-xs text-ink-dim">
-                        is{" "}
-                        <span
-                          className={cx(
-                            "font-semibold",
-                            pk.house ? HOUSE_META[pk.house].text : "text-ink",
-                          )}
-                        >
-                          {pk.house ? HOUSE_META[pk.house].label : "unknown"}
-                          {pk.house && pk.houseRank ? ` #${pk.houseRank}` : ""}
-                        </span>
-                        {pk.cardName ? ` · holds ${pk.cardName}` : ""}
-                      </p>
+                      <p className="mt-1 text-xs text-ink-dim">{peekDetail(pk)}</p>
                     </li>
                   ))}
                 </ul>
@@ -342,6 +360,67 @@ export function GameTable({ game }: { game: GameApi }) {
       </div>
 
       <CardReveal card={reveal?.card ?? null} seq={reveal?.seq ?? 0} nameOf={nameOf} />
+      <PeekOverlay
+        peek={peekQueue[0] ?? null}
+        nameOf={nameOf}
+        onDismiss={() => setPeekQueue((q) => q.slice(1))}
+      />
+    </div>
+  );
+}
+
+/** Human-readable description of what a peek revealed. */
+function peekDetail(pk: PeekRecord) {
+  if (pk.house) {
+    return (
+      <>
+        is{" "}
+        <span className={cx("font-semibold", HOUSE_META[pk.house].text)}>
+          {HOUSE_META[pk.house].label}
+          {pk.houseRank ? ` #${pk.houseRank}` : ""}
+        </span>
+        {pk.cardName ? <> and holds <span className="font-semibold text-ink">{pk.cardName}</span></> : null}
+      </>
+    );
+  }
+  if (pk.tokenValue != null) {
+    return (
+      <>
+        holds a <span className="font-semibold text-ronin-400">◆ {pk.tokenValue}</span> Honor token
+      </>
+    );
+  }
+  if (pk.cardName) {
+    return <>holds <span className="font-semibold text-ink">{pk.cardName}</span></>;
+  }
+  return <>—</>;
+}
+
+/** A modal that reveals freshly-learned private info (Spy, Mystic, …) right away. */
+function PeekOverlay({
+  peek,
+  nameOf,
+  onDismiss,
+}: {
+  peek: PeekRecord | null;
+  nameOf: (seat: number) => string;
+  onDismiss: () => void;
+}) {
+  if (!peek) return null;
+  return (
+    <div className="animate-reveal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-night-950/75 p-6 backdrop-blur-sm">
+      <div className="animate-pack-open w-full max-w-sm rounded-2xl bg-night-800 p-5 shadow-[0_30px_60px_-20px_rgba(0,0,0,0.95)] ring-1 ring-white/15">
+        <div className="flex items-center gap-2">
+          <Eye size={16} className="text-crane-300" />
+          <Pill className="bg-white/10 text-ink-dim">{peek.source}</Pill>
+        </div>
+        <p className="mt-3 text-sm text-ink-dim">You learned that</p>
+        <p className="font-display text-xl font-bold text-ink">{nameOf(peek.targetSeat)}</p>
+        <p className="mt-1 text-sm text-ink-dim">{peekDetail(peek)}</p>
+        <Button variant="primary" className="mt-4 w-full" onClick={onDismiss}>
+          Got it
+        </Button>
+      </div>
     </div>
   );
 }

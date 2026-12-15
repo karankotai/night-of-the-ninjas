@@ -78,6 +78,30 @@ export function artUrl(prompt: string, size: string): string {
   )}&image_size=${size}`;
 }
 
+/**
+ * Generated ninja-portrait avatars — one archetype per seat, so a seat always
+ * keeps the same face. Ukiyo-e ink silhouettes to match the card art.
+ */
+const AVATAR_PROMPTS: string[] = [
+  "ukiyo-e woodblock portrait of a hooded ninja, ink-black silhouette, vermilion accent, plain paper background, no text",
+  "ukiyo-e woodblock portrait of a masked shinobi with a katana over the shoulder, indigo ink, waxing moon behind, no text",
+  "ukiyo-e woodblock portrait of a female kunoichi with a hairpin dagger, ink wash, pale gold background, no text",
+  "ukiyo-e woodblock portrait of a crouching ninja reading a scroll, charcoal ink, falling blossom, no text",
+  "ukiyo-e woodblock portrait of a stern samurai mask, deep indigo, crimson sun disc, no text",
+  "ukiyo-e woodblock portrait of a ninja with a straw hat and lantern, sepia ink, mist, no text",
+  "ukiyo-e woodblock portrait of a ninja mid-leap with twin blades, ink silhouette, moonlit blue, no text",
+  "ukiyo-e woodblock portrait of a hooded spy peering over a fan, ink lines, lotus pink accent, no text",
+  "ukiyo-e woodblock portrait of an old master ninja with a staff, ink wash, minimal, no text",
+  "ukiyo-e woodblock portrait of a masked ninja among reeds, ink silhouette, dusk orange, no text",
+  "ukiyo-e woodblock portrait of a ninja holding a smoking incense pot, ink, violet haze, no text",
+];
+
+/** Portrait for a seat — stable across reconnects and rounds. */
+export function avatarUrl(seat: number): string {
+  const i = ((seat % AVATAR_PROMPTS.length) + AVATAR_PROMPTS.length) % AVATAR_PROMPTS.length;
+  return artUrl(AVATAR_PROMPTS[i], "square");
+}
+
 /** Face design metadata for a Ninja card, keyed by category. */
 export interface CardFace {
   /** Generated, original silhouette artwork for the category. */

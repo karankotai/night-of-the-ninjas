@@ -141,25 +141,23 @@ export function getCard(id: string): CardDef {
   return card;
 }
 
-/** How a card must be played: how many targets, and any optional follow-up. */
+/** How a card must be played: how many targets it needs up front. */
 export interface PlayPlan {
   /** Number of other players that must be selected as targets. */
   targets: 0 | 1 | 2;
-  /** Label of the optional ("you may…") part of the effect, if any. */
-  optional?: string;
 }
 
 /** The play requirements for a card id, used by both server validation and UI. */
 export function planForCard(cardId: string): PlayPlan {
   switch (cardId) {
     case "trickster-1":
-      return { targets: 2, optional: "Swap their Houses" };
+      return { targets: 2 };
     case "trickster-2":
       return { targets: 0 };
     case "trickster-3":
-      return { targets: 1, optional: "Reveal their House" };
+      return { targets: 1 };
     case "trickster-4":
-      return { targets: 1, optional: "Take 1 Honor" };
+      return { targets: 1 };
     case "trickster-5":
       return { targets: 1 };
     case "trickster-6":

@@ -62,6 +62,19 @@ async function main() {
       const v = c.priv;
       if (!p || !v) continue;
 
+      // Answer any decision the server is waiting on before doing anything else.
+      if (v.pending) {
+        if (!acted.has(v.pending.id)) {
+          acted.add(v.pending.id);
+          const opts = v.pending.options;
+          const opt = opts[Math.floor(Math.random() * opts.length)];
+          if (opt) {
+            c.room.send("action", { type: "promptAnswer", value: opt.value } as ClientMessage);
+          }
+        }
+        continue;
+      }
+
       if (p.log.length > lastLogLen) {
         lastLogLen = p.log.length;
       }
@@ -110,7 +123,6 @@ async function main() {
               cardId,
               targetSeat,
               targetSeat2,
-              choice: Math.random() < 0.5,
             } as ClientMessage);
           } else {
             c.room.send("action", { type: "nightPass" } as ClientMessage);

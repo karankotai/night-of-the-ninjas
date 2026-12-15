@@ -1,31 +1,48 @@
 @import "tailwindcss";
 
+/* ─────────────────────────────────────────────────────────────────────────
+   Night of the Ninja — "ink & parchment" design system (v2)
+   Deep indigo night · warm parchment paper · pigment accents (vermilion,
+   indigo, gold leaf) · Mincho serif + brush script.
+   ───────────────────────────────────────────────────────────────────────── */
 @theme {
-  --font-display: "Cinzel", ui-serif, Georgia, serif;
+  --font-display: "Shippori Mincho", ui-serif, Georgia, serif;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-script: "Kaushan Script", "Brush Script MT", cursive;
+  --font-script: "Yuji Syuku", "Shippori Mincho", serif;
 
-  --color-night-950: #06040f;
-  --color-night-900: #0b0819;
-  --color-night-850: #110c24;
-  --color-night-800: #171030;
-  --color-night-700: #221842;
-  --color-night-600: #302459;
-  --color-night-500: #43356f;
+  /* Night — sumi ink over indigo */
+  --color-night-950: #07060e;
+  --color-night-900: #0d0b1a;
+  --color-night-850: #14112a;
+  --color-night-800: #1b1736;
+  --color-night-700: #272247;
+  --color-night-600: #3a3363;
+  --color-night-500: #4f4780;
 
-  --color-crane-400: #f87171;
-  --color-crane-500: #e5484d;
-  --color-crane-600: #c62e33;
+  /* Parchment paper */
+  --color-paper-50: #faf4e6;
+  --color-paper-100: #f3e9d4;
+  --color-paper-200: #e9dcc0;
+  --color-paper-300: #d8c6a1;
 
-  --color-lotus-400: #34d399;
-  --color-lotus-500: #10b981;
-  --color-lotus-600: #059669;
+  /* House pigments */
+  --color-crane-400: #ef6a5a;
+  --color-crane-500: #d8412f;
+  --color-crane-600: #ad2f22;
 
-  --color-ronin-400: #fbbf24;
-  --color-ronin-500: #f59e0b;
+  --color-lotus-400: #6d8ada;
+  --color-lotus-500: #3d5aa6;
+  --color-lotus-600: #2c4382;
 
-  --color-ink: #ede9fb;
-  --color-ink-dim: #a79fc4;
+  --color-ronin-400: #e9c264;
+  --color-ronin-500: #d9a441;
+  --color-ronin-600: #b1812b;
+
+  /* Ink text + accents */
+  --color-ink: #ece4d3;
+  --color-ink-dim: #a99e88;
+  --color-seal: #c0392b;
+  --color-moon: #cdd7ff;
 }
 
 html,
@@ -40,29 +57,84 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* Ink-wash vignette used behind the table. */
+/* ── Scene backdrops ───────────────────────────────────────────────────── */
+
+/* Full-page night: a great moon low on the horizon, drifting haze, vignette. */
+.bg-scene {
+  background-color: var(--color-night-950);
+  background-image:
+    radial-gradient(closest-side at 50% 16%, rgba(205, 215, 255, 0.22), rgba(205, 215, 255, 0.05) 62%, transparent 70%),
+    radial-gradient(120% 80% at 50% -12%, rgba(86, 76, 148, 0.5), transparent 58%),
+    radial-gradient(90% 60% at 100% 108%, rgba(173, 47, 34, 0.16), transparent 62%),
+    radial-gradient(90% 60% at 0% 108%, rgba(44, 67, 130, 0.22), transparent 62%);
+}
+
+/* Lighter table backdrop (lobby / join) — kept for continuity. */
 .bg-table {
   background-image:
-    radial-gradient(120% 90% at 50% -10%, rgba(67, 53, 111, 0.55), transparent 60%),
-    radial-gradient(80% 60% at 100% 100%, rgba(198, 46, 51, 0.18), transparent 65%),
-    radial-gradient(80% 60% at 0% 100%, rgba(16, 185, 129, 0.14), transparent 65%);
+    radial-gradient(closest-side at 50% 6%, rgba(205, 215, 255, 0.16), transparent 68%),
+    radial-gradient(120% 90% at 50% -10%, rgba(76, 67, 128, 0.5), transparent 60%),
+    radial-gradient(80% 60% at 100% 100%, rgba(173, 47, 34, 0.16), transparent 65%),
+    radial-gradient(80% 60% at 0% 100%, rgba(61, 90, 166, 0.16), transparent 65%);
 }
 
+/* The felt/wood playing surface the cards rest on. */
+.table-felt {
+  background-image:
+    radial-gradient(120% 120% at 50% 0%, rgba(39, 34, 71, 0.85), rgba(13, 11, 26, 0.92) 60%),
+    radial-gradient(closest-side at 50% 42%, rgba(205, 215, 255, 0.1), transparent 70%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 40px 80px -40px rgba(0, 0, 0, 0.9);
+}
+
+/* Torn / deckled parchment panel surface. */
+.paper {
+  background-color: var(--color-paper-100);
+  color: #241f30;
+  background-image:
+    radial-gradient(120% 90% at 20% 0%, rgba(255, 255, 255, 0.5), transparent 55%),
+    radial-gradient(120% 90% at 100% 100%, rgba(160, 130, 80, 0.16), transparent 60%);
+}
+
+/* A square block of washi paper (used by cards). */
+.washi {
+  background-color: #f3e9d4;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)' opacity='0.06'/%3E%3C/svg%3E"),
+    radial-gradient(120% 90% at 20% 0%, rgba(255, 255, 255, 0.5), transparent 55%),
+    radial-gradient(120% 90% at 100% 100%, rgba(160, 130, 80, 0.14), transparent 60%);
+}
+
+/* A faint film-grain overlay, dropped once over the whole app. */
+.grain {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0.05;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ── Scrollbars ────────────────────────────────────────────────────────── */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #43356f transparent;
+  scrollbar-color: var(--color-night-600) transparent;
 }
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 *::-webkit-scrollbar-thumb {
-  background: #33265c;
+  background: var(--color-night-600);
   border-radius: 9999px;
 }
 
+/* ── Motion ────────────────────────────────────────────────────────────── */
 @keyframes rise {
   from {
     opacity: 0;
@@ -77,19 +149,154 @@ body {
   animation: rise 0.28s ease-out both;
 }
 
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.animate-fade-in {
+  animation: fade-in 0.4s ease-out both;
+}
+
+/* Active-turn beacon: a warm, breathing halo. */
+@keyframes turn-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(233, 194, 100, 0.45), 0 0 22px -4px rgba(233, 194, 100, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(233, 194, 100, 0.06), 0 0 30px -2px rgba(233, 194, 100, 0.6);
+  }
+}
+.animate-turn {
+  animation: turn-glow 2.2s ease-in-out infinite;
+}
+
+/* Targetable seat: a vermilion pulse inviting the click. */
 @keyframes pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.5);
+    box-shadow: 0 0 0 0 rgba(239, 106, 90, 0.55);
   }
   70% {
-    box-shadow: 0 0 0 10px rgba(251, 191, 36, 0);
+    box-shadow: 0 0 0 10px rgba(239, 106, 90, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0);
+    box-shadow: 0 0 0 0 rgba(239, 106, 90, 0);
   }
 }
 .animate-target {
   animation: pulse-ring 1.6s infinite;
+}
+
+/* A card dealt from the center of the table into place. */
+@keyframes deal-in {
+  from {
+    opacity: 0;
+    transform: translateY(-38px) rotate(-8deg) scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotate(0) scale(1);
+  }
+}
+.animate-deal {
+  animation: deal-in 0.42s cubic-bezier(0.18, 0.9, 0.26, 1) both;
+}
+
+/* A card slammed onto the center of the table. */
+@keyframes slam {
+  0% {
+    opacity: 0;
+    transform: translateY(-56px) rotate(-6deg) scale(1.25);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(0) rotate(2deg) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotate(0) scale(1);
+  }
+}
+.animate-slam {
+  animation: slam 0.5s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+/* A fatal strike: a quick red slash + shake. */
+@keyframes slash {
+  0% {
+    transform: translateX(0) rotate(0);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  20% {
+    transform: translateX(-4px) rotate(-1.2deg);
+  }
+  40% {
+    transform: translateX(4px) rotate(1.2deg);
+  }
+  60% {
+    transform: translateX(-2px) rotate(-0.6deg);
+  }
+  100% {
+    transform: translateX(0) rotate(0);
+    opacity: 1;
+  }
+}
+.animate-slash {
+  animation: slash 0.5s ease-out both;
+}
+
+/* A crest / card flipping over to reveal its face. */
+@keyframes flip-in {
+  from {
+    opacity: 0;
+    transform: rotateY(90deg) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: rotateY(0) scale(1);
+  }
+}
+.animate-flip {
+  animation: flip-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform-style: preserve-3d;
+}
+
+/* An Honor token sliding in to its owner. */
+@keyframes token-in {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.animate-token {
+  animation: token-in 0.4s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+/* Ambient drift for background haze. */
+@keyframes drift {
+  0%,
+  100% {
+    transform: translateX(-2%) translateY(0);
+    opacity: 0.5;
+  }
+  50% {
+    transform: translateX(2%) translateY(-1.5%);
+    opacity: 0.75;
+  }
+}
+.animate-drift {
+  animation: drift 16s ease-in-out infinite;
 }
 
 /* ── Played-card "pack reveal" ─────────────────────────────────────────── */
@@ -141,4 +348,15 @@ body {
 }
 .animate-pack-shine {
   animation: pack-shine 1s ease-in-out 0.3s both;
+}
+
+/* ── Accessibility ─────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
 }

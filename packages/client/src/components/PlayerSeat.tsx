@@ -1,5 +1,6 @@
 import type { PublicPlayer } from "@notn/shared";
-import { Check, Crosshair, Crown, EyeOff, Skull, WifiOff } from "lucide-react";
+import { Bot, Check, Crown, Crosshair, EyeOff, Skull, WifiOff } from "lucide-react";
+import { avatarUrl } from "@/lib/theme";
 import { cx } from "@/lib/cx";
 import { HouseCrest } from "./HouseCrest";
 
@@ -10,42 +11,75 @@ function rankFromHouseId(id: string | null): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/**
+ * One ninja at the table: a generated portrait, their name, Honor and current
+ * status. Becomes a clickable target while a card is being aimed.
+ */
 export function PlayerSeat({
   player,
   isSelf,
+  isTurn = false,
   targeting = false,
   onTarget,
+  size = "md",
 }: {
   player: PublicPlayer;
   isSelf: boolean;
+  isTurn?: boolean;
   targeting?: boolean;
   onTarget?: () => void;
+  size?: "md" | "sm";
 }) {
   const interactive = targeting && Boolean(onTarget);
+  const avatar = size === "sm" ? 38 : 48;
 
   return (
     <div
       role={interactive ? "button" : undefined}
       onClick={interactive ? onTarget : undefined}
+      aria-label={interactive ? `Target ${player.name}` : undefined}
       className={cx(
-        "relative flex items-center gap-3 rounded-2xl p-3 ring-1 transition",
-        isSelf ? "bg-ronin-500/[0.07] ring-ronin-500/40" : "bg-night-900/70 ring-white/10",
+        "relative flex items-center gap-3 rounded-2xl p-2.5 ring-1 transition",
+        "bg-night-900/70 ring-white/10",
+        isSelf && "bg-ronin-500/[0.08] ring-ronin-500/40",
         !player.alive && "opacity-55",
-        interactive && "cursor-pointer animate-target ring-amber-400/70 hover:bg-amber-400/10",
+        isTurn && "animate-turn ring-ronin-400/60",
+        interactive && "cursor-pointer animate-target ring-crane-400/70 hover:bg-crane-500/10",
       )}
     >
-      {player.revealedHouse ? (
-        <HouseCrest house={player.revealedHouse} rank={rankFromHouseId(player.revealedHouseId)} size={42} />
-      ) : (
-        <span className="flex size-[42px] shrink-0 items-center justify-center rounded-full bg-night-800 ring-1 ring-white/10">
-          <EyeOff size={18} className="text-ink-dim" strokeWidth={1.75} />
-        </span>
-      )}
+      {/* Portrait */}
+      <span className="relative shrink-0" style={{ width: avatar, height: avatar }}>
+        <img
+          src={avatarUrl(player.seat)}
+          alt=""
+          loading="lazy"
+          draggable={false}
+          className={cx(
+            "h-full w-full rounded-full object-cover ring-1 ring-white/15",
+            !player.alive && "grayscale",
+          )}
+        />
+        {/* House crest once revealed */}
+        {player.revealedHouse ? (
+          <span className="absolute -bottom-1 -right-1 z-10">
+            <HouseCrest
+              house={player.revealedHouse}
+              rank={rankFromHouseId(player.revealedHouseId)}
+              size={20}
+            />
+          </span>
+        ) : (
+          <span className="absolute -bottom-1 -right-1 z-10 flex size-5 items-center justify-center rounded-full bg-night-950 ring-1 ring-white/15">
+            <EyeOff size={11} className="text-ink-dim" strokeWidth={1.9} />
+          </span>
+        )}
+      </span>
 
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <span className="truncate font-medium text-ink">{player.name}</span>
           {player.isHost ? <Crown size={13} className="shrink-0 text-ronin-400" /> : null}
+          {player.isBot ? <Bot size={13} className="shrink-0 text-ronin-400" /> : null}
           {isSelf ? (
             <span className="shrink-0 rounded bg-white/10 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-dim">
               you
@@ -54,9 +88,18 @@ export function PlayerSeat({
           {!player.connected ? <WifiOff size={13} className="shrink-0 text-crane-400" /> : null}
         </div>
         <div className="mt-0.5 flex items-center gap-2 text-[11px] text-ink-dim">
-          <span className="font-semibold text-ronin-400">◆ {player.honor}</span>
+          <span
+            className="inline-flex items-center gap-0.5 font-semibold text-ronin-400"
+            title={player.honor === null ? "Honor is secret until the game ends" : undefined}
+          >
+            ◆ {player.honor === null ? "?" : player.honor}
+          </span>
           {player.alive ? (
-            player.hasActed ? (
+            isTurn ? (
+              <span className="inline-flex items-center gap-1 font-semibold text-ronin-300">
+                <span className="size-1.5 animate-pulse rounded-full bg-ronin-400" /> acting
+              </span>
+            ) : player.hasActed ? (
               <span className="inline-flex items-center gap-1 text-lotus-400">
                 <Check size={12} /> acted
               </span>
@@ -70,7 +113,7 @@ export function PlayerSeat({
       </div>
 
       {interactive ? (
-        <span className="inline-flex items-center gap-1 rounded-lg bg-amber-400/20 px-2 py-1 text-[11px] font-semibold text-amber-200">
+        <span className="inline-flex items-center gap-1 rounded-lg bg-crane-500/20 px-2 py-1 text-[11px] font-semibold text-crane-300">
           <Crosshair size={12} /> target
         </span>
       ) : null}

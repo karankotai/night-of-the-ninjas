@@ -16,6 +16,7 @@ import {
   type HouseDef,
   type NightPhase,
   type PeekRecord,
+  type PendingPrompt,
   type Phase,
   type PlayedCard,
   type PrivateState,
@@ -29,6 +30,8 @@ interface Seat {
   connected: boolean;
   ready: boolean;
   isHost: boolean;
+  /** A computer-controlled seat the host filled. */
+  isBot: boolean;
 
   // persistent across rounds
   honor: number;
@@ -74,6 +77,17 @@ export class GameSession {
   /** Seats whose House card has been publicly exposed this round. */
   private revealedSeats = new Set<number>();
 
+  /**
+   * Resolution bookkeeping. A phase resolves card-by-card in rank order; when a
+   * card's "you may…" clause needs a decision, the walk parks on `pending` and
+   * resumes from `answerPrompt`.
+   */
+  private resolving = false;
+  private resolveQueue: PlayedCard[] = [];
+  private resolveIndex = 0;
+  private pending: { seat: number; prompt: PendingPrompt; resume: (value: string) => void } | null =
+    null;
+
   private draftPicks = new Map<number, string>();
 
   constructor(roomCode: string, seed = Date.now()) {
@@ -101,6 +115,7 @@ export class GameSession {
       connected: true,
       ready: false,
       isHost: this.seats.length === 0,
+      isBot: false,
       honor: 0,
       tokens: [],
       houseId: null,
@@ -143,6 +158,53 @@ export class GameSession {
       if (!this.seats.some((s) => s.seat === n)) return n;
     }
     throw new Error("No free seat");
+  }
+
+  /** Fill an empty seat with a computer-controlled opponent. Host-only, lobby-only. */
+  addBot(hostId: string): Seat {
+    const host = this.byId(hostId);
+    if (!host?.isHost) throw new Error("Only the host can add bots");
+    if (this.phase !== "LOBBY") throw new Error("Game already in progress");
+    if (this.seats.length >= this.maxPlayers) throw new Error("Room is full");
+    const seatNumber = this.nextSeatNumber();
+    const botCount = this.seats.filter((s) => s.isBot).length + 1;
+    const seat: Seat = {
+      id: `bot:${seatNumber}`,
+      name: `Bot ${botCount}`,
+      seat: seatNumber,
+      connected: true,
+      ready: true,
+      isHost: false,
+      isBot: true,
+      honor: 0,
+      tokens: [],
+      houseId: null,
+      hand: [],
+      played: [],
+      committedCard: null,
+      passed: false,
+      alive: true,
+      peeks: [],
+    };
+    this.seats.push(seat);
+    this.pushLog(`${seat.name} joined.`);
+    return seat;
+  }
+
+  /** Remove a bot seat. Host-only, lobby-only. */
+  removeBot(hostId: string, seatNumber: number) {
+    const host = this.byId(hostId);
+    if (!host?.isHost) throw new Error("Only the host can remove bots");
+    if (this.phase !== "LOBBY") throw new Error("Game already in progress");
+    const bot = this.seats.find((s) => s.seat === seatNumber && s.isBot);
+    if (!bot) return;
+    this.seats = this.seats.filter((s) => s !== bot);
+    this.pushLog(`${bot.name} left.`);
+  }
+
+  /** Session ids of every bot seat, so the room can drive their moves. */
+  botIds(): string[] {
+    return this.seats.filter((s) => s.isBot).map((s) => s.id);
   }
 
   byId(id: string): Seat | undefined {
@@ -289,13 +351,7 @@ export class GameSession {
     return seat.hand.some((c) => phaseForCard(c) === this.currentNightPhase);
   }
 
-  nightPlay(
-    id: string,
-    cardId: string,
-    targetSeat?: number,
-    targetSeat2?: number,
-    choice?: boolean,
-  ) {
+  nightPlay(id: string, cardId: string, targetSeat?: number, targetSeat2?: number) {
     if (this.phase !== "NIGHT") throw new Error("Not the Night");
     const seat = this.requireSeat(id);
     if (!seat.alive) throw new Error("Fallen ninjas cannot act");
@@ -326,7 +382,6 @@ export class GameSession {
       cardName: card.name,
       targetSeat: targetSeat ?? null,
       targetSeat2: targetSeat2 ?? null,
-      choice: choice ?? false,
     });
     this.pushLog(
       `${seat.name} plays ${card.name}${targetSeat !== undefined ? ` on ${this.seatName(targetSeat)}` : ""}.`,
@@ -344,29 +399,44 @@ export class GameSession {
 
   /** Phase ends once every living seat has committed or passed. */
   private maybeResolvePhase() {
+    if (this.resolving || this.pending) return;
     const pending = this.seats.some(
-      (s) =>
-        s.alive &&
-        !s.committedCard &&
-        !s.passed &&
-        this.holdsMatching(s),
+      (s) => s.alive && !s.committedCard && !s.passed && this.holdsMatching(s),
     );
     if (pending) return;
-    this.resolvePhase();
+    this.startResolution();
   }
 
-  private resolvePhase() {
+  private startResolution() {
     const phase = this.currentNightPhase;
-    const plays = this.played
+    this.resolveQueue = this.played
       .filter((p) => phaseForCard(p.cardId) === phase)
       .sort((a, b) => getCard(a.cardId).rank - getCard(b.cardId).rank);
+    this.resolveIndex = 0;
+    this.resolving = true;
+    this.pump();
+  }
 
-    for (const play of plays) {
+  /**
+   * Walk this phase's plays in rank order. A card whose "you may…" clause needs
+   * a decision parks the phase on {@link pending} and returns; {@link answerPrompt}
+   * resumes the walk where it left off.
+   */
+  private pump() {
+    while (this.resolveIndex < this.resolveQueue.length) {
+      const play = this.resolveQueue[this.resolveIndex++];
       const actor = this.seats.find((s) => s.seat === play.seat)!;
       if (!actor.alive) continue; // killed earlier in this same phase
       this.applyEffect(actor, getCard(play.cardId), play);
+      if (this.pending) return;
     }
+    this.resolving = false;
+    this.resolveQueue = [];
+    this.resolveIndex = 0;
+    this.advancePhase();
+  }
 
+  private advancePhase() {
     this.nightPhaseIndex += 1;
     if (this.nightPhaseIndex < NIGHT_PHASES.length) {
       this.resetNightPhaseState();
@@ -376,6 +446,50 @@ export class GameSession {
     } else {
       this.beginReveal();
     }
+  }
+
+  /** Answer the decision the given seat is currently parked on. */
+  answerPrompt(id: string, value: string) {
+    const seat = this.requireSeat(id);
+    const pending = this.pending;
+    if (!pending || pending.seat !== seat.seat) throw new Error("Nothing to decide right now");
+    this.pending = null;
+    const resume = pending.resume;
+    resume(value);
+    if (this.pending) return; // a follow-up decision is required
+    this.pump();
+  }
+
+  /** Park the walk on a decision for one seat. */
+  private ask(seat: Seat, prompt: PendingPrompt, resume: (value: string) => void) {
+    this.pending = { seat: seat.seat, prompt, resume };
+  }
+
+  /** Ask a simple yes/no and run `onYes` when the player accepts. */
+  private confirm(
+    seat: Seat,
+    promptId: string,
+    title: string,
+    detail: string,
+    yes: string,
+    no: string,
+    onYes: () => void,
+  ) {
+    this.ask(
+      seat,
+      {
+        id: promptId,
+        title,
+        detail,
+        options: [
+          { value: "yes", label: yes },
+          { value: "no", label: no },
+        ],
+      },
+      (value) => {
+        if (value === "yes") onYes();
+      },
+    );
   }
 
   private applyEffect(actor: Seat, card: CardDef, play: PlayedCard) {
@@ -395,14 +509,23 @@ export class GameSession {
       case "BLIND_ASSASSIN":
         if (target) this.kill(target, actor);
         break;
-      case "SHINOBI":
-        if (target) {
-          actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!));
-          this.kill(target, actor);
-        }
+      case "SHINOBI": {
+        // Look at the target's House, then choose whether to kill them.
+        if (!target) break;
+        actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!));
+        this.confirm(
+          actor,
+          `shinobi:${this.round}:${actor.seat}`,
+          `Shinobi — kill ${target.name}?`,
+          `${target.name} is ${this.describeHouse(target)}. You may choose to kill them.`,
+          `Kill ${target.name}`,
+          "Spare them",
+          () => this.kill(target, actor),
+        );
         break;
+      }
       case "TRICKSTER":
-        this.applyTrickster(actor, card, target, target2, play.choice);
+        this.applyTrickster(actor, card, target, target2);
         break;
       default:
         break;
@@ -410,13 +533,7 @@ export class GameSession {
   }
 
   /** Resolve one of the six Tricksters by its printed rank (1 first). */
-  private applyTrickster(
-    actor: Seat,
-    card: CardDef,
-    target?: Seat,
-    target2?: Seat,
-    choice?: boolean,
-  ) {
+  private applyTrickster(actor: Seat, card: CardDef, target?: Seat, target2?: Seat) {
     switch (card.rank) {
       case 1: {
         // Shapeshifter — look at two Houses, may secretly swap them.
@@ -427,24 +544,47 @@ export class GameSession {
         actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!));
         actor.peeks.push(this.makePeek(actor, target2, card.name, target2.houseId!));
         this.pushLog(`${actor.name} studies the Houses of ${target.name} and ${target2.name}.`);
-        if (choice) {
-          const tmp = target.houseId;
-          target.houseId = target2.houseId;
-          target2.houseId = tmp;
-          this.pushLog(`${actor.name} secretly swaps their House cards.`);
-        }
+        this.confirm(
+          actor,
+          `shapeshifter:${this.round}:${actor.seat}`,
+          "Shapeshifter — swap these Houses?",
+          `${target.name} is ${this.describeHouse(target)}, ${target2.name} is ${this.describeHouse(target2)}.`,
+          "Swap them",
+          "Leave them",
+          () => {
+            const tmp = target.houseId;
+            target.houseId = target2.houseId;
+            target2.houseId = tmp;
+            this.pushLog(`${actor.name} secretly swaps their House cards.`);
+          },
+        );
         return;
       }
       case 2: {
-        // Grave Digger — recover one discarded Ninja card.
+        // Grave Digger — look at two discarded cards and keep one.
         if (this.discard.length === 0) {
           this.pushLog(`${actor.name}'s Grave Digger finds the graveyard empty.`);
           return;
         }
-        const pick = this.discard[Math.floor(this.rng() * this.discard.length)];
-        this.discard = this.discard.filter((c) => c !== pick);
-        actor.hand.push(pick);
-        this.pushLog(`${actor.name} digs up ${getCard(pick).name} from the dead pile.`);
+        const options = [...this.discard]
+          .sort(() => this.rng() - 0.5)
+          .slice(0, 2)
+          .map((id) => ({ value: id, label: getCard(id).name, cardId: id }));
+        this.ask(
+          actor,
+          {
+            id: `gravedigger:${this.round}:${actor.seat}`,
+            title: "Grave Digger — recover a discarded card",
+            detail: "Look at two buried cards and pick one to add to your hand.",
+            options,
+          },
+          (value) => {
+            if (!this.discard.includes(value)) return;
+            this.discard = this.discard.filter((c) => c !== value);
+            actor.hand.push(value);
+            this.pushLog(`${actor.name} digs up ${getCard(value).name} from the dead pile.`);
+          },
+        );
         return;
       }
       case 3: {
@@ -452,25 +592,69 @@ export class GameSession {
         if (!target) return;
         actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!));
         this.pushLog(`${actor.name} studies ${target.name}.`);
-        if (choice) {
-          this.revealedSeats.add(target.seat);
-          this.pushLog(`${actor.name} exposes ${target.name}'s House!`);
-        }
+        this.confirm(
+          actor,
+          `troublemaker:${this.round}:${actor.seat}`,
+          `Troublemaker — reveal ${target.name}'s House?`,
+          `${target.name} is ${this.describeHouse(target)}.`,
+          "Reveal it",
+          "Keep it secret",
+          () => {
+            this.revealedSeats.add(target.seat);
+            this.pushLog(`${actor.name} exposes ${target.name}'s House!`);
+          },
+        );
         return;
       }
       case 4: {
-        // Spirit Merchant — look, then may steal Honor from a richer player.
+        // Spirit Merchant — look at a House or a token, then may steal Honor.
         if (!target) return;
-        actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!));
         this.pushLog(`${actor.name} weighs ${target.name}'s fortunes.`);
-        if (choice) this.takeHonor(actor, target);
+        this.ask(
+          actor,
+          {
+            id: `spiritmerchant:${this.round}:${actor.seat}`,
+            title: "Spirit Merchant — what do you look at?",
+            detail: `Choose what to inspect on ${target.name}.`,
+            options: [
+              { value: "house", label: "Their House card" },
+              { value: "token", label: "One of their Honor tokens" },
+            ],
+          },
+          (value) => {
+            if (value === "token") {
+              const token = target.tokens.length ? target.tokens[target.tokens.length - 1] : null;
+              actor.peeks.push(this.makeTokenPeek(actor, target, card.name, token));
+            } else {
+              actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!));
+            }
+            this.confirm(
+              actor,
+              `spiritmerchant-take:${this.round}:${actor.seat}`,
+              `Spirit Merchant — take 1 Honor from ${target.name}?`,
+              "This only works if they hold more Honor than you.",
+              "Take one",
+              "Take nothing",
+              () => this.takeHonor(actor, target),
+            );
+          },
+        );
         return;
       }
       case 5: {
         // Thief — reveal your House, may steal Honor from a richer player.
         this.revealedSeats.add(actor.seat);
         this.pushLog(`${actor.name} reveals their House and plays the Thief.`);
-        if (target) this.takeHonor(actor, target);
+        if (!target) return;
+        this.confirm(
+          actor,
+          `thief:${this.round}:${actor.seat}`,
+          `Thief — take 1 Honor from ${target.name}?`,
+          "This only works if they hold more Honor than you.",
+          "Take one",
+          "Take nothing",
+          () => this.takeHonor(actor, target),
+        );
         return;
       }
       case 6: {
@@ -483,6 +667,30 @@ export class GameSession {
       default:
         return;
     }
+  }
+
+  /** Public-safe description of a seat's House, for private prompt text. */
+  private describeHouse(seat: Seat): string {
+    const def = seat.houseId ? this.houseDef(seat.houseId) : undefined;
+    if (!def) return "an unknown House";
+    return def.house === "RONIN" ? "the Ronin" : `${def.house} ${def.rank}`;
+  }
+
+  private makeTokenPeek(
+    actor: Seat,
+    target: Seat,
+    source: string,
+    token: number | null,
+  ): PeekRecord {
+    void actor;
+    return {
+      round: this.round,
+      source,
+      targetSeat: target.seat,
+      house: null,
+      houseRank: null,
+      tokenValue: token,
+    };
   }
 
   /** Take one Honor token from a player who has more Honor than the actor. */
@@ -694,10 +902,13 @@ export class GameSession {
           connected: s.connected,
           ready: s.ready,
           isHost: s.isHost,
+          isBot: s.isBot,
           alive: s.alive,
           revealedHouse: revealed && def ? def.house : null,
           revealedHouseId: revealed && def ? def.id : null,
-          honor: s.honor,
+          // Honor is secret until the game ends; each player knows their own
+          // total through their private view.
+          honor: this.phase === "GAME_OVER" ? s.honor : null,
           hasActed: !!s.committedCard || s.passed,
         };
       }),
@@ -743,6 +954,7 @@ export class GameSession {
       peeks: seat.peeks,
       legalCards,
       needsTarget,
+      pending: this.pending && this.pending.seat === seat.seat ? this.pending.prompt : null,
       mustAct:
         this.phase === "NIGHT" &&
         seat.alive &&

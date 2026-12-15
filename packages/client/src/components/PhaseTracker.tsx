@@ -15,7 +15,7 @@ function phaseHint(phase: Phase, nightPhase: NightPhase | null): string {
   return "";
 }
 
-/** Top-of-table progress: round steps + the five Night phases. */
+/** Top-of-table progress: the round steps, and the five Night phases. */
 export function PhaseTracker({
   phase,
   nightPhase,
@@ -32,27 +32,34 @@ export function PhaseTracker({
   return (
     <div className="flex flex-col gap-3">
       {/* Round steps */}
-      <ol className="flex flex-wrap items-center gap-1.5 text-[11px]">
+      <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
         {ROUND_STEPS.map((step, i) => {
           const done = currentStepIndex > i;
-          const active = currentStepIndex === i || (phase === "GAME_OVER" && i === ROUND_STEPS.length - 1);
+          const active =
+            currentStepIndex === i || (phase === "GAME_OVER" && i === ROUND_STEPS.length - 1);
           return (
             <li key={step} className="flex items-center gap-1.5">
               <span
                 className={cx(
-                  "rounded-full px-2.5 py-1 font-semibold uppercase tracking-wider transition",
+                  "flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wider transition",
                   active
-                    ? "bg-ronin-500/20 text-ronin-400 ring-1 ring-ronin-500/40"
+                    ? "bg-ronin-500/20 text-ronin-300 ring-1 ring-ronin-500/50"
                     : done
                       ? "text-ink-dim"
                       : "text-ink-dim/40",
                 )}
               >
+                <span
+                  className={cx(
+                    "flex size-4 items-center justify-center rounded-full text-[9px] font-bold",
+                    active ? "bg-ronin-400 text-night-950" : "bg-white/10 text-ink-dim",
+                  )}
+                >
+                  {done ? "✓" : i + 1}
+                </span>
                 {STEP_LABEL[step]}
               </span>
-              {i < ROUND_STEPS.length - 1 ? (
-                <span className="text-ink-dim/30">›</span>
-              ) : null}
+              {i < ROUND_STEPS.length - 1 ? <span className="text-ink-dim/30">›</span> : null}
             </li>
           );
         })}
@@ -72,7 +79,7 @@ export function PhaseTracker({
                 className={cx(
                   "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs transition",
                   active
-                    ? "bg-white/10 ring-1 ring-white/20"
+                    ? "bg-white/10 ring-1 ring-white/25"
                     : done
                       ? "opacity-40"
                       : "opacity-60",
@@ -93,7 +100,7 @@ export function PhaseTracker({
         </ol>
       ) : null}
 
-      <p className="text-xs text-ink-dim">
+      <p className="font-display text-xs text-ink-dim">
         {phase === "DRAFT" && draftStep === 1
           ? "Second pick — keep 1 of the 2 passed to you; the other is discarded."
           : phaseHint(phase, nightPhase)}
