@@ -398,7 +398,6 @@ export class GameSession {
     if (this.nightIntro || this.calledRank === null) {
       throw new Error("Wait for a card to be called");
     }
-    if (this.awaitingContinue) throw new Error("That call has ended");
     const seat = this.requireSeat(id);
     if (!seat.alive) throw new Error("Fallen ninjas cannot act");
     if (!seat.hand.includes(cardId)) throw new Error("Card not in hand");
@@ -986,12 +985,10 @@ export class GameSession {
     // The card this player already locked in for the current draft step, if any.
     const draftPick = this.phase === "DRAFT" ? (this.draftPicks.get(seat.seat) ?? null) : null;
     const called = this.calledRank;
+    // The called rank stays playable even after its window closes and the walk
+    // is parked waiting for the host — time being up doesn't lock the card out.
     const rankOpen =
-      this.phase === "NIGHT" &&
-      !this.nightIntro &&
-      !this.awaitingContinue &&
-      !this.pending &&
-      called !== null;
+      this.phase === "NIGHT" && !this.nightIntro && !this.pending && called !== null;
     // Only the card at the called rank may be played this call.
     const legalCards =
       this.phase === "DRAFT"

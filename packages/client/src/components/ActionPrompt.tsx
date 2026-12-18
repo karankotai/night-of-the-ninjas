@@ -126,20 +126,21 @@ export function ActionPrompt({
         </span>
       );
     }
+    if (priv.mustAct) {
+      return (
+        <span className="text-sm font-semibold text-ronin-300">
+          {meta?.label} {pub.calledRank} is called — play it now
+          {pub.nightAwaitingContinue ? ", or the host will move on." : ", or let it pass."}
+        </span>
+      );
+    }
     if (pub.nightAwaitingContinue) {
       return (
         <span className="inline-flex items-center gap-2 text-sm text-ink-dim">
           <Hourglass size={15} />
           {isHost
-            ? `No one played ${meta?.label} ${pub.calledRank} — press Continue to move on.`
-            : `No one played ${meta?.label} ${pub.calledRank} — waiting for the host.`}
-        </span>
-      );
-    }
-    if (priv.mustAct) {
-      return (
-        <span className="text-sm font-semibold text-ronin-300">
-          {meta?.label} {pub.calledRank} is called — play it now, or let it pass.
+            ? `Time's up on ${meta?.label} ${pub.calledRank} — press Continue to move on.`
+            : `Time's up on ${meta?.label} ${pub.calledRank} — anyone holding it can still play.`}
         </span>
       );
     }

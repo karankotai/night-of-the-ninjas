@@ -655,7 +655,8 @@ function NightCallout({
         </div>
         {expired ? (
           <p className="mt-1 text-xs text-ink-dim">
-            No one played — {isHost ? "move on when ready." : "waiting for the host to move on."}
+            Time's up — the called card can still be played.{" "}
+            {isHost ? "Press Continue to move on." : "Waiting for the host to move on."}
           </p>
         ) : null}
       </div>
