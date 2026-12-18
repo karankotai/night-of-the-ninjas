@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, LogOut, Volume2, VolumeX } from "lucide-react";
+import { Check, Copy, HelpCircle, LogOut, Volume2, VolumeX } from "lucide-react";
 import type { PublicState } from "@notn/shared";
 import { isMuted, onMutedChange, setMuted, sfx } from "@/lib/sound";
 import { Button, Pill, Seal } from "./ui";
+
+/** Icon-sized action button used across the top bar. */
+const ICON_BUTTON =
+  "inline-flex size-8 items-center justify-center rounded-lg bg-white/5 text-ink-dim ring-1 ring-white/10 transition hover:text-ink";
 
 /** Global sound on/off toggle — clicking it also unlocks the AudioContext. */
 export function SoundToggle() {
@@ -18,23 +22,26 @@ export function SoundToggle() {
         setMuted(next);
         if (!next) sfx.flip();
       }}
-      className="inline-flex size-8 items-center justify-center rounded-lg bg-white/5 text-ink-dim ring-1 ring-white/10 transition hover:text-ink"
+      className={ICON_BUTTON}
     >
       {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
     </button>
   );
 }
 
-/** The table's top bar: title, round, room code, sound and leave. */
+/** The table's top bar: title, round, room code, card reference, sound and leave. */
 export function Hud({
   pub,
   copied,
   onCopy,
+  onHelp,
   onLeave,
 }: {
   pub: PublicState;
   copied: boolean;
   onCopy: () => void;
+  /** Open the reference of every Ninja card in the deck. */
+  onHelp: () => void;
   onLeave: () => void;
 }) {
   return (
@@ -51,6 +58,15 @@ export function Hud({
         >
           {copied ? <Check size={13} className="text-lotus-400" /> : <Copy size={13} />}
           {pub.roomCode}
+        </button>
+        <button
+          type="button"
+          onClick={onHelp}
+          title="Card reference — every Ninja card"
+          aria-label="Card reference"
+          className={ICON_BUTTON}
+        >
+          <HelpCircle size={15} />
         </button>
         <SoundToggle />
         <Button variant="subtle" onClick={onLeave}>

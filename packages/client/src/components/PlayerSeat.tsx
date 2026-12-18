@@ -43,7 +43,7 @@ export function PlayerSeat({
       onClick={interactive ? onTarget : undefined}
       aria-label={interactive ? `Target ${player.name}` : undefined}
       className={cx(
-        "relative flex items-center gap-3 rounded-2xl p-2.5 ring-1 transition",
+        "group relative flex items-center gap-3 rounded-2xl p-2.5 ring-1 transition",
         "bg-night-900/70 ring-white/10",
         isSelf && "bg-ronin-500/[0.08] ring-ronin-500/40",
         !player.alive && "opacity-55",
@@ -125,8 +125,11 @@ export function PlayerSeat({
       </div>
 
       {interactive ? (
-        <span className="inline-flex items-center gap-1 rounded-lg bg-crane-500/20 px-2 py-1 text-[11px] font-semibold text-crane-300">
-          <Crosshair size={12} /> target
+        <span
+          aria-hidden
+          className="inline-flex shrink-0 items-center rounded-lg bg-crane-500/20 p-1.5 text-crane-300 opacity-0 transition-opacity group-hover:opacity-100"
+        >
+          <Crosshair size={13} />
         </span>
       ) : null}
     </div>

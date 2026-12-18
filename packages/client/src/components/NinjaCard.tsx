@@ -20,18 +20,70 @@ export function NinjaCard({
   disabled = false,
   onClick,
   className,
+  variant = "full",
 }: {
   cardId: string;
   selected?: boolean;
   disabled?: boolean;
   onClick?: () => void;
   className?: string;
+  /**
+   * `full` prints the whole card. `mini` is the stripped-down face used for
+   * cards resting on the table — just the art, the name and the number.
+   */
+  variant?: "full" | "mini";
 }) {
   const card = getCard(cardId);
   const face = CARD_FACE[card.category];
   const interactive = Boolean(onClick) && !disabled;
   const Tag = onClick ? "button" : "div";
   const isSpecial = card.rank === 0;
+
+  if (variant === "mini") {
+    return (
+      <Tag
+        type={onClick ? "button" : undefined}
+        onClick={interactive ? onClick : undefined}
+        disabled={onClick ? disabled || !interactive : undefined}
+        title={`${card.name}${isSpecial ? "" : ` #${card.rank}`} — ${card.text}`}
+        style={{ containerType: "inline-size" }}
+        className={cx(
+          "washi group relative flex aspect-[5/7] w-full select-none flex-col overflow-hidden rounded-[9%] text-left",
+          "shadow-[0_10px_26px_-14px_rgba(0,0,0,0.95)] ring-1 ring-black/55 transition duration-200",
+          interactive &&
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ronin-400 hover:-translate-y-1.5",
+          selected && "-translate-y-1.5 ring-2 ring-ronin-400",
+          disabled && "opacity-45 saturate-[0.35]",
+          className,
+        )}
+      >
+        <div className="relative flex-1 overflow-hidden bg-night-900">
+          <img
+            src={face.art}
+            alt=""
+            loading="lazy"
+            draggable={false}
+            className="h-full w-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/45" />
+        </div>
+        <div className="flex items-center gap-[5cqw] px-[6cqw] py-[5cqw]">
+          <span
+            className={cx(
+              "flex size-[18cqw] shrink-0 items-center justify-center rounded-full",
+              "font-display text-[10cqw] font-bold shadow-sm ring-2 ring-paper-50",
+              face.badge,
+            )}
+          >
+            {isSpecial ? <Sparkles style={{ width: "56%", height: "56%" }} /> : card.rank}
+          </span>
+          <span className="truncate font-script text-[14cqw] font-semibold leading-none text-[#221b30]">
+            {card.name}
+          </span>
+        </div>
+      </Tag>
+    );
+  }
 
   return (
     <Tag

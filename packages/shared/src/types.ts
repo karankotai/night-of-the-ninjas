@@ -86,4 +86,10 @@ export const RULES = {
   HONOR_TO_WIN: 10,
   MIN_RANK: 1,
   MAX_HOUSE_RANK: 5,
+  /** Ninja cards are numbered 1..6 within each phase; ranks are called in order. */
+  NIGHT_MAX_RANK: 6,
+  /** How long the big "X Phase" intro card is shown before ranks start being called. */
+  NIGHT_PHASE_INTRO_MS: 2000,
+  /** How long each called rank waits for its card to be played before moving on. */
+  NIGHT_RANK_WINDOW_MS: 10000,
 } as const;

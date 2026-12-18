@@ -72,13 +72,25 @@ export interface PublicState {
   nightPhase: NightPhase | null;
   nightPhaseIndex: number;
   nightPhaseCount: number;
+  /** True while the big "{Phase} Phase" intro card is showing, before any call. */
+  nightIntro: boolean;
+  /**
+   * The rank (1..6) currently being called in this Night phase, or null during
+   * the phase intro. Only the card at this rank may be played right now.
+   */
+  calledRank: number | null;
+  /**
+   * True once a call's window has elapsed with nobody playing its card: the
+   * countdown sits at zero until the host sends `nightContinue`.
+   */
+  nightAwaitingContinue: boolean;
   /** Draft sub-step: 0 = pick from 3, 1 = pick from 2. */
   draftStep: number;
   /** Cards played face-up this round, in play order. */
   played: PlayedCard[];
   /** Human-readable event feed for the table. */
   log: string[];
-  /** Epoch ms when the current timed step ends, or null. */
+  /** Epoch ms when the current timed step ends (Night intro or a rank call), or null. */
   deadline: number | null;
   /** Seats that reached 10+ Honor at the end of a round. */
   winnerSeats: number[];
@@ -128,9 +140,14 @@ export interface PrivateState {
   /** Card ids in hand (drafted, not yet played). */
   hand: string[];
   /**
+   * During the Draft, the cards still on offer this step (the ones this player
+   * may still choose). Empty outside the Draft. Already-kept cards live in
+   * `hand`, so the client can show a picked card landing in the hand.
+   */
+  draftHand: string[];
+  /**
    * During the Draft, the card this player has locked in for the current draft
-   * step (null before they pick). The hand still lists every card so the client
-   * can show which one was kept.
+   * step (null before they pick).
    */
   draftPick: string | null;
   /** Cards this player has already committed to the current phase. */
@@ -156,7 +173,7 @@ export type ClientMessage =
   | { type: "start" }
   | { type: "draftPick"; cardId: string }
   | { type: "nightPlay"; cardId: string; targetSeat?: number; targetSeat2?: number }
-  | { type: "nightPass" }
+  | { type: "nightContinue" }
   | { type: "promptAnswer"; value: string }
   | { type: "nextRound" }
   | { type: "restart" }

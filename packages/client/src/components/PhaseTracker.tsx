@@ -7,8 +7,8 @@ function phaseHint(phase: Phase, nightPhase: NightPhase | null): string {
   if (phase === "DRAFT") return "Pick 1 of your 3 cards to keep, then pass the rest left.";
   if (phase === "NIGHT") {
     return nightPhase
-      ? `${PHASE_META[nightPhase].label} cards resolve by rank — ${PHASE_META[nightPhase].blurb}.`
-      : "Cards resolve in rank order.";
+      ? `${PHASE_META[nightPhase].label} cards are called by number — ${PHASE_META[nightPhase].blurb}.`
+      : "Cards are called by number.";
   }
   if (phase === "REVEAL") return "Highest-ranked surviving member wins it for their House.";
   if (phase === "END") return "Winning House members draw Honor. First to 10+ wins.";

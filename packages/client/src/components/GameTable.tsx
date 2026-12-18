@@ -1,14 +1,22 @@
-import { useEffect, useRef, useState } from "react";
-import { Eye, ScrollText, UserRound } from "lucide-react";
-import { getCard, planForCard } from "@notn/shared";
-import type { PeekRecord, PlayedCard } from "@notn/shared";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Eye, HelpCircle, ScrollText, UserRound, X } from "lucide-react";
+import { getCard, NINJA_CARDS, planForCard, RULES } from "@notn/shared";
+import type {
+  CardCategory,
+  NightPhase,
+  PeekRecord,
+  PlayedCard,
+  PublicState,
+} from "@notn/shared";
 import type { GameApi } from "@/net/useGame";
-import { HOUSE_META } from "@/lib/theme";
+import { HOUSE_META, PHASE_META } from "@/lib/theme";
 import { cx } from "@/lib/cx";
 import { sfx } from "@/lib/sound";
 import { Button, Panel, Pill } from "./ui";
 import { Hud } from "./Hud";
 import { Hand } from "./Hand";
+import { CardBack } from "./CardBack";
+import { NinjaCard } from "./NinjaCard";
 import { CenterTable } from "./CenterTable";
 import { ActionPrompt, type TargetState } from "./ActionPrompt";
 import { CardReveal } from "./CardReveal";
@@ -19,16 +27,26 @@ import { PlayerSeat } from "./PlayerSeat";
 import { PhaseTracker } from "./PhaseTracker";
 import { EventLog } from "./EventLog";
 
-/** Lay a seat out on the upper arc of the round table (percentages of the box). */
-function arcPos(i: number, n: number) {
-  const t = (i + 1) / (n + 1);
-  const deg = 180 * (1 - t);
-  const rad = (deg * Math.PI) / 180;
-  return {
-    x: 50 + 40 * Math.cos(rad),
-    y: 8 + 30 * (1 - Math.sin(rad)),
-    rot: (90 - deg) * 0.06,
-  };
+/** Keep a value inside a range. */
+function clamp(v: number, lo: number, hi: number) {
+  return Math.min(hi, Math.max(lo, v));
+}
+
+/**
+ * Where a seat sits around the oval felt, as percentages of the table box.
+ * Seats are laid out evenly from `index` 0 (which is always you, at the bottom)
+ * clockwise around the ring. The radius and clamps are tuned so a seat chip
+ * never runs off the felt or under the side column on the right.
+ */
+function ringPos(index: number, total: number) {
+  const a = ((90 + (360 * index) / total) * Math.PI) / 180;
+  return { x: clamp(50 + 40 * Math.cos(a), 16, 84), y: clamp(50 + 40 * Math.sin(a), 12, 90) };
+}
+
+/** The face-down hand laid on the felt just inside a seat's rim. */
+function handPos(index: number, total: number) {
+  const a = ((90 + (360 * index) / total) * Math.PI) / 180;
+  return { x: 50 + 26 * Math.cos(a), y: 50 + 24 * Math.sin(a) };
 }
 
 export function GameTable({ game }: { game: GameApi }) {
@@ -36,6 +54,7 @@ export function GameTable({ game }: { game: GameApi }) {
   const [pendingCardId, setPendingCardId] = useState<string | null>(null);
   const [pickedTargets, setPickedTargets] = useState<number[]>([]);
   const [copied, setCopied] = useState(false);
+  const [showCards, setShowCards] = useState(false);
   const [reveal, setReveal] = useState<{ card: PlayedCard; seq: number } | null>(null);
   /** Round whose end-of-round result screen the player has dismissed. */
   const [resultDismissed, setResultDismissed] = useState<number | null>(null);
@@ -44,8 +63,10 @@ export function GameTable({ game }: { game: GameApi }) {
   const [peekQueue, setPeekQueue] = useState<PeekRecord[]>([]);
   const peekSeen = useRef<number | null>(null);
 
-  // Clear any pending target selection whenever the step advances.
-  const stepKey = pub ? `${pub.phase}:${pub.draftStep}:${pub.nightPhaseIndex}:${pub.round}` : "";
+  // Clear any pending target selection whenever the step (or called rank) advances.
+  const stepKey = pub
+    ? `${pub.phase}:${pub.draftStep}:${pub.nightPhaseIndex}:${pub.calledRank}:${pub.round}`
+    : "";
   useEffect(() => {
     setPendingCardId(null);
     setPickedTargets([]);
@@ -164,25 +185,22 @@ export function GameTable({ game }: { game: GameApi }) {
     sendPlay(pendingCardId, next);
   };
 
-  // ── Hand wiring ────────────────────────────────────────────────────────
+  // ── Cards resting on the felt ──────────────────────────────────────────
   const draftLocked = priv.draftPick !== null;
-  const handCards = priv.hand;
-  const handPlayable =
-    phase === "DRAFT"
-      ? new Set(draftLocked ? [priv.draftPick as string] : priv.hand)
-      : priv.mustAct
-        ? new Set(priv.legalCards)
-        : new Set<string>();
-  const handSelected = phase === "DRAFT" ? priv.draftPick : pendingCardId;
-  const onHandCard = (id: string) => {
-    if (phase === "DRAFT") {
-      if (!draftLocked) {
-        sfx.flip();
-        game.send({ type: "draftPick", cardId: id });
-      }
-      return;
-    }
-    onPlayCard(id);
+  // The Draft's offers are dealt *below* the table; whatever you keep lands on
+  // the felt in front of you. At Night your whole hand rests there.
+  const draftChoices = phase === "DRAFT" ? priv.draftHand : [];
+  const draftPlayable = new Set(draftLocked ? [] : draftChoices);
+  const keepDraftCard = (id: string) => {
+    if (draftLocked) return;
+    sfx.flip();
+    game.send({ type: "draftPick", cardId: id });
+  };
+  // Your cards on the felt are playable only while your rank is being called.
+  const tablePlayable =
+    phase === "NIGHT" && priv.mustAct ? new Set(priv.legalCards) : new Set<string>();
+  const onTableCard = (id: string) => {
+    if (phase === "NIGHT") onPlayCard(id);
   };
 
   const targetState: TargetState | null =
@@ -194,11 +212,26 @@ export function GameTable({ game }: { game: GameApi }) {
         }
       : null;
 
-  const opponents = pub.players
-    .filter((p) => p.seat !== priv.seat)
-    .sort((a, b) => a.seat - b.seat);
-  const nOpp = opponents.length;
+  // Arrange everyone around the oval: you at the bottom, then the rest of the
+  // table clockwise. A seat's index drives both its position and the direction
+  // a card flies in from when it is played.
+  const bySeat = [...pub.players].sort((a, b) => a.seat - b.seat);
+  const selfIdx = bySeat.findIndex((p) => p.seat === priv.seat);
+  const ring =
+    selfIdx >= 0 ? [...bySeat.slice(selfIdx), ...bySeat.slice(0, selfIdx)] : bySeat;
+  const total = ring.length;
+  const indexOf = (seat: number) => Math.max(0, ring.findIndex((p) => p.seat === seat));
+
+  const opponents = ring.slice(1);
   const selfIsTurn = phase === "NIGHT" && priv.mustAct;
+  /** The felt stays bare during the Draft: cards only rest on it at Night. */
+  const onTable = phase !== "DRAFT";
+
+  /** Unit direction from the table centre toward a seat (for the fly-in). */
+  const seatDir = (seat: number) => {
+    const a = ((90 + (360 * indexOf(seat)) / total) * Math.PI) / 180;
+    return { x: Math.cos(a), y: Math.sin(a) };
+  };
 
   const seatProps = (p: (typeof pub.players)[number], size: "md" | "sm") => ({
     player: p,
@@ -214,7 +247,13 @@ export function GameTable({ game }: { game: GameApi }) {
     <div className="bg-scene min-h-screen text-ink">
       <div aria-hidden className="grain" />
       <div className="mx-auto flex min-h-screen max-w-6xl flex-col gap-3 p-3 lg:p-5">
-        <Hud pub={pub} copied={copied} onCopy={copyCode} onLeave={game.leave} />
+        <Hud
+          pub={pub}
+          copied={copied}
+          onCopy={copyCode}
+          onHelp={() => setShowCards(true)}
+          onLeave={game.leave}
+        />
 
         <Panel>
           <PhaseTracker
@@ -228,48 +267,86 @@ export function GameTable({ game }: { game: GameApi }) {
         <div className="grid gap-3 lg:grid-cols-[1fr_19rem]">
           {/* ── The table ──────────────────────────────────────────── */}
           <main className="flex flex-col gap-3">
-            {/* Opponents on the upper arc (desktop) */}
-            <div className="relative mx-auto hidden h-[280px] w-full lg:block">
-              {opponents.map((p, i) => {
-                const { x, y, rot } = arcPos(i, nOpp);
+            {phase === "NIGHT" ? (
+              <NightCallout
+                pub={pub}
+                isHost={isHost}
+                onContinue={() => game.send({ type: "nightContinue" })}
+              />
+            ) : null}
+
+            {/* The oval table (desktop) */}
+            <div
+              className="relative mx-auto hidden w-full max-w-[1120px] lg:block"
+              style={{ aspectRatio: "16 / 10" }}
+            >
+              {/* Felt + lacquered rim */}
+              <div
+                aria-hidden
+                className="table-felt absolute inset-x-[3%] inset-y-[9%] rounded-[50%] ring-1 ring-white/10"
+              />
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-[3%] inset-y-[9%] rounded-[50%] shadow-[inset_0_0_70px_-14px_rgba(0,0,0,0.95)]"
+              />
+
+              {/* Opponents around the rim, each with a face-down grip on the felt */}
+              {opponents.map((p) => {
+                const idx = indexOf(p.seat);
+                const pos = ringPos(idx, total);
+                const hp = handPos(idx, total);
                 return (
-                  <div
-                    key={p.seat}
-                    className="animate-deal absolute"
-                    style={{
-                      left: `${x}%`,
-                      top: `${y}%`,
-                      width: "clamp(134px, 13vw, 172px)",
-                      transform: `translate(-50%, -50%) rotate(${rot}deg)`,
-                      animationDelay: `${i * 45}ms`,
-                    }}
-                  >
-                    <PlayerSeat {...seatProps(p, "md")} />
-                  </div>
+                  <Fragment key={p.seat}>
+                    <div
+                      className="animate-deal absolute"
+                      style={{
+                        left: `${pos.x}%`,
+                        top: `${pos.y}%`,
+                        width: "clamp(132px, 13vw, 172px)",
+                        transform: "translate(-50%, -50%)",
+                      }}
+                    >
+                      <PlayerSeat {...seatProps(p, "sm")} />
+                    </div>
+                    {/* Nobody has cards in front of them while the Draft is on. */}
+                    {onTable ? (
+                      <div
+                        aria-hidden
+                        className="pointer-events-none absolute"
+                        style={{
+                          left: `${hp.x}%`,
+                          top: `${hp.y}%`,
+                          transform: "translate(-50%, -50%)",
+                        }}
+                      >
+                        <FaceDownPair width="clamp(42px, 4.9vw, 62px)" />
+                      </div>
+                    ) : null}
+                  </Fragment>
                 );
               })}
-            </div>
 
-            {/* Opponents, compact (mobile / tablet) */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden">
-              {opponents.map((p, i) => (
-                <div key={p.seat} className="animate-deal" style={{ animationDelay: `${i * 35}ms` }}>
-                  <PlayerSeat {...seatProps(p, "sm")} />
-                </div>
-              ))}
-            </div>
+              {/* Cards played this round, piled up in the middle */}
+              {onTable ? (
+                <CenterTable
+                  played={pub.played}
+                  nameOf={nameOf}
+                  seatDir={seatDir}
+                  onShowCard={(c) => setReveal((r) => ({ card: c, seq: (r?.seq ?? 0) + 1 }))}
+                />
+              ) : null}
 
-            {/* The center of the table */}
-            <CenterTable
-              played={pub.played}
-              nameOf={nameOf}
-              onShowCard={(c) => setReveal((r) => ({ card: c, seq: (r?.seq ?? 0) + 1 }))}
-            />
-
-            {/* You, seated at the bottom */}
-            {self ? (
-              <div className="flex justify-center pt-1">
-                <div className="w-full max-w-xs">
+              {/* You, on the near rim of the table */}
+              {self ? (
+                <div
+                  className="absolute"
+                  style={{
+                    left: "50%",
+                    top: `${ringPos(0, total).y}%`,
+                    width: "clamp(168px, 16.5vw, 216px)",
+                    transform: "translate(-50%, -50%)",
+                  }}
+                >
                   <PlayerSeat
                     player={self}
                     isSelf
@@ -277,7 +354,84 @@ export function GameTable({ game }: { game: GameApi }) {
                     isTurn={selfIsTurn}
                   />
                 </div>
+              ) : null}
+
+              {/* Your cards, resting on the near rim in front of you */}
+              {phase === "DRAFT" || phase === "NIGHT" ? (
+                <div
+                  className="absolute z-30"
+                  style={{ left: "50%", bottom: "17%", transform: "translateX(-50%)" }}
+                >
+                  <SeatCards
+                    cards={priv.hand}
+                    playable={tablePlayable}
+                    selectedId={pendingCardId}
+                    onCard={onTableCard}
+                    width="clamp(46px, 5.4vw, 66px)"
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            {/* Compact stack (mobile / tablet) */}
+            <div className="flex flex-col gap-3 lg:hidden">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {opponents.map((p, i) => (
+                  <div key={p.seat} className="animate-deal" style={{ animationDelay: `${i * 35}ms` }}>
+                    <PlayerSeat {...seatProps(p, "sm")} />
+                  </div>
+                ))}
               </div>
+
+              {onTable ? (
+                <div className="table-felt relative flex min-h-[9rem] items-center justify-center rounded-[26px] p-4 ring-1 ring-white/10">
+                  <CenterTable
+                    mode="flow"
+                    played={pub.played}
+                    nameOf={nameOf}
+                    seatDir={seatDir}
+                    onShowCard={(c) => setReveal((r) => ({ card: c, seq: (r?.seq ?? 0) + 1 }))}
+                  />
+                </div>
+              ) : null}
+
+              {self ? (
+                <div className="flex justify-center">
+                  <div className="w-full max-w-xs">
+                    <PlayerSeat
+                      player={self}
+                      isSelf
+                      honorCount={priv.tokens.length}
+                      isTurn={selfIsTurn}
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {phase === "DRAFT" || phase === "NIGHT" ? (
+                <div className="flex justify-center">
+                  <SeatCards
+                    cards={priv.hand}
+                    playable={tablePlayable}
+                    selectedId={pendingCardId}
+                    onCard={onTableCard}
+                    width="clamp(66px, 17vw, 96px)"
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            {/* The Draft's offers are dealt here, below the table — never on it. */}
+            {phase === "DRAFT" ? (
+              <Panel>
+                <Hand
+                  cards={draftChoices}
+                  playable={draftPlayable}
+                  selectedId={null}
+                  onCard={keepDraftCard}
+                  label="Ninja Draft — keep one"
+                />
+              </Panel>
             ) : null}
 
             {/* What to do right now */}
@@ -292,17 +446,6 @@ export function GameTable({ game }: { game: GameApi }) {
                 send={game.send}
               />
             </Panel>
-
-            {/* Your hand */}
-            {phase === "DRAFT" || phase === "NIGHT" ? (
-              <Hand
-                cards={handCards}
-                playable={handPlayable}
-                selectedId={handSelected}
-                onCard={onHandCard}
-                label={phase === "DRAFT" ? "Draft — keep one" : "Your hand"}
-              />
-            ) : null}
           </main>
 
           {/* ── Side column ────────────────────────────────────────── */}
@@ -376,6 +519,10 @@ export function GameTable({ game }: { game: GameApi }) {
         </div>
       </div>
 
+      {phase === "NIGHT" && pub.nightIntro && pub.nightPhase ? (
+        <PhaseIntroOverlay phase={pub.nightPhase} />
+      ) : null}
+      {showCards ? <CardReferenceOverlay onClose={() => setShowCards(false)} /> : null}
       <CardReveal card={reveal?.card ?? null} seq={reveal?.seq ?? 0} nameOf={nameOf} />
       <PeekOverlay
         peek={peekQueue[0] ?? null}
@@ -452,6 +599,260 @@ function PeekOverlay({
         <Button variant="primary" className="mt-4 w-full" onClick={onDismiss}>
           Got it
         </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The Night's call-out: announces the rank currently being called and counts the
+ * window down. Only the card at this rank may be played right now. If the window
+ * closes with no play, the countdown sits at zero until the host continues.
+ */
+function NightCallout({
+  pub,
+  isHost,
+  onContinue,
+}: {
+  pub: PublicState;
+  isHost: boolean;
+  onContinue: () => void;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  const active = pub.phase === "NIGHT" && pub.calledRank !== null;
+  const expired = pub.nightAwaitingContinue;
+
+  useEffect(() => {
+    if (!active || expired) return;
+    const t = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(t);
+  }, [active, expired, pub.calledRank, pub.deadline]);
+
+  if (!active || pub.nightPhase === null || pub.calledRank === null) return null;
+
+  const meta = PHASE_META[pub.nightPhase];
+  const Icon = meta.icon;
+  const remain = pub.deadline !== null ? Math.max(0, pub.deadline - now) : RULES.NIGHT_RANK_WINDOW_MS;
+  const pct = clamp((remain / RULES.NIGHT_RANK_WINDOW_MS) * 100, 0, 100);
+
+  return (
+    <div
+      className={cx(
+        "flex items-center gap-3 rounded-2xl bg-night-800/70 px-4 py-3 ring-1",
+        expired ? "ring-ronin-500/40" : "ring-white/10",
+      )}
+    >
+      <Icon size={24} className={meta.text} strokeWidth={2} />
+      <div className="min-w-0 flex-1">
+        <p className="font-display text-xl font-black leading-tight text-ink">
+          {meta.label} <span className={meta.text}>#{pub.calledRank}</span>
+        </p>
+        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
+          <div
+            className="h-full rounded-full bg-ronin-400"
+            style={{ width: `${pct}%`, transition: "width 200ms linear" }}
+          />
+        </div>
+        {expired ? (
+          <p className="mt-1 text-xs text-ink-dim">
+            No one played — {isHost ? "move on when ready." : "waiting for the host to move on."}
+          </p>
+        ) : null}
+      </div>
+      <span className="w-9 shrink-0 text-right font-display text-2xl font-black tabular-nums text-ink-dim">
+        {expired ? 0 : Math.ceil(remain / 1000)}
+      </span>
+      {expired && isHost ? <Button variant="primary" onClick={onContinue}>Continue</Button> : null}
+    </div>
+  );
+}
+
+/** The big "{Phase} Phase" card shown at the start of every Night phase. */
+function PhaseIntroOverlay({ phase }: { phase: NightPhase }) {
+  const meta = PHASE_META[phase];
+  const Icon = meta.icon;
+  return (
+    <div className="animate-reveal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-night-950/85 p-6 backdrop-blur-sm">
+      <div className="animate-pack-open flex flex-col items-center gap-4 text-center">
+        <Icon size={72} className={meta.text} strokeWidth={1.5} />
+        <p className={cx("font-display text-5xl font-black uppercase tracking-[0.15em]", meta.text)}>
+          {meta.label}
+        </p>
+        <p className="font-display text-lg uppercase tracking-[0.5em] text-ink-dim">Phase</p>
+        <p className="max-w-xs text-sm text-ink-dim">{meta.blurb}</p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A player's cards as they rest on the felt: small, straight, side by side —
+ * art, name and number only, the way cards sit on a real poker table.
+ */
+function SeatCards({
+  cards,
+  playable,
+  selectedId,
+  onCard,
+  width,
+}: {
+  cards: string[];
+  /** Card ids this player may pick up right now; the rest sit dimmed. */
+  playable: Set<string>;
+  selectedId: string | null;
+  onCard: (id: string) => void;
+  width: string;
+}) {
+  return (
+    <div className="flex items-end justify-center gap-1">
+      {cards.map((id, i) => (
+        <div key={`${id}-${i}`} className="shrink-0" style={{ width, zIndex: i }}>
+          <NinjaCard
+            variant="mini"
+            cardId={id}
+            selected={selectedId === id}
+            disabled={!playable.has(id)}
+            onClick={playable.has(id) ? () => onCard(id) : undefined}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Two small face-down cards in front of a seat — straight, like a poker grip. */
+function FaceDownPair({ width }: { width: string }) {
+  return (
+    <div className="flex items-end justify-center gap-1">
+      {[0, 1].map((i) => (
+        <div key={i} className="shrink-0 opacity-90" style={{ width }}>
+          <CardBack />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const CATEGORY_LABEL: Record<CardCategory, string> = {
+  SPY: "Spy",
+  MYSTIC: "Mystic",
+  TRICKSTER: "Trickster",
+  BLIND_ASSASSIN: "Blind Assassin",
+  SHINOBI: "Shinobi",
+  SPECIAL: "Special",
+};
+
+const CATEGORY_ORDER: CardCategory[] = [
+  "SPY",
+  "MYSTIC",
+  "TRICKSTER",
+  "BLIND_ASSASSIN",
+  "SHINOBI",
+  "SPECIAL",
+];
+
+interface CardRefEntry {
+  name: string;
+  text: string;
+  /** Printed ranks, empty for the specials. */
+  ranks: number[];
+  kills: boolean;
+  reaction: boolean;
+  /** A representative card id, for the thumbnail. */
+  cardId: string;
+}
+
+/**
+ * The whole deck, grouped by category. Cards that share a name and rules text
+ * (e.g. Spy 1-6) collapse into a single entry listing their ranks.
+ */
+const CARD_REFERENCE = CATEGORY_ORDER.map((category) => {
+  const entries: CardRefEntry[] = [];
+  for (const c of NINJA_CARDS.filter((c) => c.category === category)) {
+    const seen = entries.find((e) => e.name === c.name && e.text === c.text);
+    if (seen) {
+      if (c.rank > 0) seen.ranks.push(c.rank);
+      continue;
+    }
+    entries.push({
+      name: c.name,
+      text: c.text,
+      ranks: c.rank > 0 ? [c.rank] : [],
+      kills: Boolean(c.kills),
+      reaction: Boolean(c.reaction),
+      cardId: c.id,
+    });
+  }
+  return { category, label: CATEGORY_LABEL[category], entries };
+});
+
+/** "1–6", "3" or nothing, for an entry's printed ranks. */
+function rankRange(ranks: number[]): string {
+  if (ranks.length === 0) return "";
+  if (ranks.length === 1) return `#${ranks[0]}`;
+  return `#${ranks[0]}–${ranks[ranks.length - 1]}`;
+}
+
+/** The "?" reference: every Ninja card in the deck, with its rules text. */
+function CardReferenceOverlay({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="animate-reveal-backdrop fixed inset-0 z-50 overflow-y-auto bg-night-950/85 p-4 backdrop-blur-sm lg:p-8">
+      <div className="animate-pack-open mx-auto w-full max-w-3xl rounded-2xl bg-night-900 p-5 ring-1 ring-white/15">
+        <header className="flex items-center gap-2">
+          <HelpCircle size={18} className="text-ronin-400" />
+          <h2 className="font-display text-lg font-black text-ink">Card reference</h2>
+          <Button variant="ghost" className="ml-auto" onClick={onClose}>
+            <X size={15} /> Close
+          </Button>
+        </header>
+        <p className="mt-1 text-xs text-ink-dim">
+          All {NINJA_CARDS.length} Ninja cards. Cards are called by their number, 1 through 6, in
+          each phase.
+        </p>
+
+        <div className="mt-4 space-y-5">
+          {CARD_REFERENCE.map((group) => (
+            <section key={group.category}>
+              <h3 className="font-display text-xs font-bold uppercase tracking-[0.24em] text-ronin-400">
+                {group.label}
+              </h3>
+              <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                {group.entries.map((e) => (
+                  <li
+                    key={e.name}
+                    className="flex gap-3 rounded-xl bg-night-800/60 p-2.5 ring-1 ring-white/5"
+                  >
+                    <div className="w-14 shrink-0">
+                      <NinjaCard variant="mini" cardId={e.cardId} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-display text-sm font-bold text-ink">
+                        {e.name}
+                        {e.ranks.length > 1 ? (
+                          <span className="font-sans text-xs font-semibold text-ink-dim">
+                            {" "}
+                            {rankRange(e.ranks)}
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="mt-1 text-xs leading-snug text-ink-dim">{e.text}</p>
+                      {e.kills || e.reaction ? (
+                        <div className="mt-1.5 flex gap-1.5">
+                          {e.kills ? (
+                            <Pill className="bg-crane-500/20 text-crane-400">Kill</Pill>
+                          ) : null}
+                          {e.reaction ? (
+                            <Pill className="bg-lotus-500/20 text-lotus-400">Reaction</Pill>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
       </div>
     </div>
   );

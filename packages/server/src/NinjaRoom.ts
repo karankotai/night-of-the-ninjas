@@ -1,5 +1,5 @@
 import { Room, type Client } from "@colyseus/core";
-import { planForCard, type ClientMessage } from "@notn/shared";
+import { planForCard, RULES, type ClientMessage, type PublicState } from "@notn/shared";
 import { GameSession } from "./game";
 
 /** Generate a short, human-friendly room code (no ambiguous characters). */
@@ -10,6 +10,16 @@ function makeRoomCode(): string {
     out += alphabet[Math.floor(Math.random() * alphabet.length)];
   }
   return out;
+}
+
+/** Stable, well-distributed hash — used to give each bot a fixed "think" time. */
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
 }
 
 /**
@@ -41,8 +51,13 @@ export class NinjaRoom extends Room {
       this.handleAction(client, message);
     });
 
-    // Drive the bots: on a short beat, let every bot take its legal action.
-    this.clock.setInterval(() => this.runBots(), 700);
+    // Drive the game on a short beat: let every bot take its legal action, then
+    // advance the Night's timed call-outs. Rebroadcast if anything changed.
+    this.clock.setInterval(() => {
+      const acted = this.runBots();
+      const advanced = this.session.tick(Date.now());
+      if (acted || advanced) this.pushState();
+    }, 500);
   }
 
   onJoin(client: Client, options: { name?: string } = {}) {
@@ -87,8 +102,8 @@ export class NinjaRoom extends Room {
             msg.targetSeat2,
           );
           break;
-        case "nightPass":
-          this.session.nightPass(client.sessionId);
+        case "nightContinue":
+          this.session.nightContinue(client.sessionId);
           break;
         case "promptAnswer":
           this.session.answerPrompt(client.sessionId, msg.value);
@@ -115,11 +130,11 @@ export class NinjaRoom extends Room {
   /**
    * Let every bot seat take one legal action for the current step. Bots reuse
    * the same public/private views a real client sees, so they only ever act on
-   * information they are allowed to have.
+   * information they are allowed to have. Returns true if any bot acted.
    */
-  private runBots() {
+  private runBots(): boolean {
     const ids = this.session.botIds();
-    if (ids.length === 0) return;
+    if (ids.length === 0) return false;
     let acted = false;
     for (const id of ids) {
       try {
@@ -128,7 +143,19 @@ export class NinjaRoom extends Room {
         // Illegal/duplicate actions are simply skipped on the next beat.
       }
     }
-    if (acted) this.pushState();
+    return acted;
+  }
+
+  /**
+   * Bots mull over a called rank for a beat before grabbing it, so a human
+   * holding the same call still sees the window. The delay is fixed per bot per
+   * call, derived from the window's start time.
+   */
+  private botReadyToAct(id: string, pub: PublicState): boolean {
+    if (pub.deadline === null || pub.calledRank === null) return true;
+    const windowStart = pub.deadline - RULES.NIGHT_RANK_WINDOW_MS;
+    const think = 900 + (hash(`${id}:${pub.nightPhaseIndex}:${pub.calledRank}`) % 2600);
+    return Date.now() - windowStart >= think;
   }
 
   /** Decide and submit one move for a single bot. Returns true if it acted. */
@@ -151,6 +178,7 @@ export class NinjaRoom extends Room {
     }
 
     if (pub.phase === "NIGHT" && priv.mustAct) {
+      if (!this.botReadyToAct(id, pub)) return false;
       const cardId = priv.legalCards[0];
       if (!cardId) return false;
       const plan = planForCard(cardId);
@@ -158,10 +186,7 @@ export class NinjaRoom extends Room {
         .filter((p) => p.seat !== priv.seat && p.alive)
         .map((p) => p.seat)
         .sort(() => Math.random() - 0.5);
-      if (plan.targets > others.length) {
-        this.session.nightPass(id);
-        return true;
-      }
+      if (plan.targets > others.length) return false; // cannot satisfy — sit this call out
       this.session.nightPlay(
         id,
         cardId,

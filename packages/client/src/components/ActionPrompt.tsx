@@ -7,6 +7,7 @@ import {
   type PublicState,
 } from "@notn/shared";
 import { cx } from "@/lib/cx";
+import { PHASE_META } from "@/lib/theme";
 import { Button, Pill } from "./ui";
 import { HouseCrest } from "./HouseCrest";
 
@@ -117,22 +118,40 @@ export function ActionPrompt({
   }
 
   if (phase === "NIGHT") {
-    if (priv.mustAct) {
+    const meta = pub.nightPhase ? PHASE_META[pub.nightPhase] : null;
+    if (pub.nightIntro) {
       return (
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm font-semibold text-ronin-300">Your move — play a card, or pass.</span>
-          <Button variant="ghost" className="ml-auto" onClick={() => send({ type: "nightPass" })}>
-            Pass this phase
-          </Button>
-        </div>
+        <span className="inline-flex items-center gap-2 text-sm text-ink-dim">
+          <Hourglass size={15} /> {meta?.label} Phase begins…
+        </span>
       );
     }
+    if (pub.nightAwaitingContinue) {
+      return (
+        <span className="inline-flex items-center gap-2 text-sm text-ink-dim">
+          <Hourglass size={15} />
+          {isHost
+            ? `No one played ${meta?.label} ${pub.calledRank} — press Continue to move on.`
+            : `No one played ${meta?.label} ${pub.calledRank} — waiting for the host.`}
+        </span>
+      );
+    }
+    if (priv.mustAct) {
+      return (
+        <span className="text-sm font-semibold text-ronin-300">
+          {meta?.label} {pub.calledRank} is called — play it now, or let it pass.
+        </span>
+      );
+    }
+    const holdsPhase = pub.nightPhase
+      ? priv.hand.some((c) => getCard(c).category === pub.nightPhase)
+      : false;
     return (
       <span className="inline-flex items-center gap-2 text-sm text-ink-dim">
         <Hourglass size={15} />
-        {priv.committedCard
-          ? `You played ${getCard(priv.committedCard).name} — waiting for the table…`
-          : "You have no card for this phase — waiting…"}
+        {holdsPhase
+          ? `Hold tight — your ${meta?.label} card hasn't been called yet.`
+          : `Watching the ${meta?.label} call-out…`}
       </span>
     );
   }

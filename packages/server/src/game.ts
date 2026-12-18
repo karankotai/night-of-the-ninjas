@@ -43,7 +43,6 @@ interface Seat {
   hand: string[];
   played: string[];
   committedCard: string | null;
-  passed: boolean;
   alive: boolean;
   peeks: PeekRecord[];
 
@@ -81,13 +80,16 @@ export class GameSession {
   private revealedSeats = new Set<number>();
 
   /**
-   * Resolution bookkeeping. A phase resolves card-by-card in rank order; when a
-   * card's "you may…" clause needs a decision, the walk parks on `pending` and
-   * resumes from `answerPrompt`.
+   * Night call-out timing. Each phase shows an intro, then calls its cards by
+   * rank (1..6) in turn; each call gets {@link RULES.NIGHT_RANK_WINDOW_MS} and
+   * ends the moment its card is played. When a "you may…" clause needs a
+   * decision, the walk parks on `pending` and resumes from `answerPrompt`.
    */
-  private resolving = false;
-  private resolveQueue: PlayedCard[] = [];
-  private resolveIndex = 0;
+  private nightIntro = false;
+  private calledRank: number | null = null;
+  /** A call's window closed with no play; hold the timer at zero for the host. */
+  private awaitingContinue = false;
+  private stepEndsAt: number | null = null;
   private pending: { seat: number; prompt: PendingPrompt; resume: (value: string) => void } | null =
     null;
 
@@ -125,7 +127,6 @@ export class GameSession {
       hand: [],
       played: [],
       committedCard: null,
-      passed: false,
       alive: true,
       peeks: [],
     };
@@ -185,7 +186,6 @@ export class GameSession {
       hand: [],
       played: [],
       committedCard: null,
-      passed: false,
       alive: true,
       peeks: [],
     };
@@ -255,6 +255,11 @@ export class GameSession {
     this.roundResult = null;
     this.discard = [];
     this.revealedSeats.clear();
+    this.nightIntro = false;
+    this.calledRank = null;
+    this.awaitingContinue = false;
+    this.stepEndsAt = null;
+    this.pending = null;
 
     const ordered = [...this.seats].sort((a, b) => a.seat - b.seat);
     const seatNums = ordered.map((s) => s.seat);
@@ -268,7 +273,6 @@ export class GameSession {
       s.hand = [];
       s.played = [];
       s.committedCard = null;
-      s.passed = false;
       s.alive = true;
       s.peeks = [];
       // stash the draft hand on the seat for convenience
@@ -331,39 +335,79 @@ export class GameSession {
     }
     this.phase = "NIGHT";
     this.nightPhaseIndex = 0;
-    this.resetNightPhaseState();
-    this.pushLog(`The Night falls. Phase 1: ${NIGHT_PHASES[0]}.`);
-    // Some phases have no eligible player at all — skip them without waiting.
-    this.maybeResolvePhase();
+    this.pushLog("The Night falls.");
+    this.beginNightPhase();
   }
 
   // ── The Night ────────────────────────────────────────────────────────────
 
   private resetNightPhaseState() {
-    for (const s of this.seats) {
-      s.committedCard = null;
-      s.passed = false;
-    }
+    for (const s of this.seats) s.committedCard = null;
   }
 
   get currentNightPhase(): NightPhase {
     return NIGHT_PHASES[this.nightPhaseIndex];
   }
 
-  /** Does this seat hold a card matching the current Night phase? */
-  private holdsMatching(seat: Seat): boolean {
-    return seat.hand.some((c) => phaseForCard(c) === this.currentNightPhase);
+  /**
+   * Start a Night phase: show its intro card for a beat, then begin calling
+   * ranks. {@link tick} moves the intro and each call along on the clock.
+   */
+  private beginNightPhase() {
+    this.resetNightPhaseState();
+    this.nightIntro = true;
+    this.calledRank = null;
+    this.awaitingContinue = false;
+    this.stepEndsAt = Date.now() + RULES.NIGHT_PHASE_INTRO_MS;
+    this.pushLog(`Phase ${this.nightPhaseIndex + 1}: ${this.currentNightPhase}.`);
+  }
+
+  /**
+   * Drive the Night's timed call-outs. The room calls this on a short clock;
+   * it returns true when the visible state changed so the room rebroadcasts.
+   */
+  tick(now = Date.now()): boolean {
+    if (this.phase !== "NIGHT" || this.pending || this.awaitingContinue) return false;
+    if (this.stepEndsAt === null || now < this.stepEndsAt) return false;
+    if (this.nightIntro) {
+      this.nightIntro = false;
+      this.openRank(RULES.MIN_RANK);
+      return true;
+    }
+    // A call's window closed with nobody playing: leave the countdown at zero
+    // and hold here until the host waves the table on.
+    this.awaitingContinue = true;
+    return true;
+  }
+
+  /** Open the call for a single rank; once ranks run out, the phase ends. */
+  private openRank(rank: number) {
+    this.awaitingContinue = false;
+    if (rank > RULES.NIGHT_MAX_RANK) {
+      this.calledRank = null;
+      this.stepEndsAt = null;
+      this.advancePhase();
+      return;
+    }
+    this.calledRank = rank;
+    this.stepEndsAt = Date.now() + RULES.NIGHT_RANK_WINDOW_MS;
   }
 
   nightPlay(id: string, cardId: string, targetSeat?: number, targetSeat2?: number) {
     if (this.phase !== "NIGHT") throw new Error("Not the Night");
+    if (this.nightIntro || this.calledRank === null) {
+      throw new Error("Wait for a card to be called");
+    }
+    if (this.awaitingContinue) throw new Error("That call has ended");
     const seat = this.requireSeat(id);
     if (!seat.alive) throw new Error("Fallen ninjas cannot act");
-    if (seat.committedCard || seat.passed) throw new Error("Already acted this phase");
     if (!seat.hand.includes(cardId)) throw new Error("Card not in hand");
     const card = getCard(cardId);
     if (phaseForCard(cardId) !== this.currentNightPhase) {
       throw new Error(`${card.name} cannot be played in the ${this.currentNightPhase} phase`);
+    }
+    if (card.rank !== this.calledRank) {
+      throw new Error(`Only ${this.currentNightPhase} ${this.calledRank} is being called right now`);
     }
 
     const plan = planForCard(cardId);
@@ -380,76 +424,45 @@ export class GameSession {
     seat.hand = seat.hand.filter((c) => c !== cardId);
     seat.played.push(cardId);
     seat.committedCard = cardId;
-    this.played.push({
+    const played: PlayedCard = {
       seat: seat.seat,
       cardId,
       cardName: card.name,
       targetSeat: targetSeat ?? null,
       targetSeat2: targetSeat2 ?? null,
-    });
+    };
+    this.played.push(played);
     this.pushLog(
       `${seat.name} plays ${card.name}${targetSeat !== undefined ? ` on ${this.seatName(targetSeat)}` : ""}.`,
     );
-    this.maybeResolvePhase();
-  }
 
-  nightPass(id: string) {
-    if (this.phase !== "NIGHT") throw new Error("Not the Night");
-    const seat = this.requireSeat(id);
-    if (seat.committedCard || seat.passed) return;
-    seat.passed = true;
-    this.maybeResolvePhase();
-  }
-
-  /** Phase ends once every living seat has committed or passed. */
-  private maybeResolvePhase() {
-    if (this.resolving || this.pending) return;
-    const pending = this.seats.some(
-      (s) => s.alive && !s.committedCard && !s.passed && this.holdsMatching(s),
-    );
-    if (pending) return;
-    this.startResolution();
-  }
-
-  private startResolution() {
-    const phase = this.currentNightPhase;
-    this.resolveQueue = this.played
-      .filter((p) => phaseForCard(p.cardId) === phase)
-      .sort((a, b) => getCard(a.cardId).rank - getCard(b.cardId).rank);
-    this.resolveIndex = 0;
-    this.resolving = true;
-    this.pump();
-  }
-
-  /**
-   * Walk this phase's plays in rank order. A card whose "you may…" clause needs
-   * a decision parks the phase on {@link pending} and returns; {@link answerPrompt}
-   * resumes the walk where it left off.
-   */
-  private pump() {
-    while (this.resolveIndex < this.resolveQueue.length) {
-      const play = this.resolveQueue[this.resolveIndex++];
-      const actor = this.seats.find((s) => s.seat === play.seat)!;
-      if (!actor.alive) continue; // killed earlier in this same phase
-      this.applyEffect(actor, getCard(play.cardId), play);
-      if (this.pending) return;
-    }
-    this.resolving = false;
-    this.resolveQueue = [];
-    this.resolveIndex = 0;
-    this.advancePhase();
+    // Resolve this card at once, then move straight on to the next rank.
+    this.applyEffect(seat, card, played);
+    if (this.pending) return; // a decision parks the walk; the rank opens on answer
+    this.openRank(this.calledRank + 1);
   }
 
   private advancePhase() {
     this.nightPhaseIndex += 1;
     if (this.nightPhaseIndex < NIGHT_PHASES.length) {
-      this.resetNightPhaseState();
-      this.pushLog(`Phase ${this.nightPhaseIndex + 1}: ${this.currentNightPhase}.`);
-      // If nobody can act in the new phase either, keep advancing.
-      this.maybeResolvePhase();
+      this.beginNightPhase();
     } else {
       this.beginReveal();
     }
+  }
+
+  /**
+   * The host waves the table past a call whose window closed with no play. The
+   * countdown sits at zero until this arrives.
+   */
+  nightContinue(id: string) {
+    if (this.phase !== "NIGHT") throw new Error("Not the Night");
+    if (!this.awaitingContinue || this.calledRank === null) {
+      throw new Error("Nothing to continue");
+    }
+    const seat = this.requireSeat(id);
+    if (!seat.isHost) throw new Error("Only the host can move on");
+    this.openRank(this.calledRank + 1);
   }
 
   /** Answer the decision the given seat is currently parked on. */
@@ -461,7 +474,10 @@ export class GameSession {
     const resume = pending.resume;
     resume(value);
     if (this.pending) return; // a follow-up decision is required
-    this.pump();
+    // A resolved play is what raised this prompt: finish the call and move on.
+    if (this.phase === "NIGHT" && !this.nightIntro && this.calledRank !== null) {
+      this.openRank(this.calledRank + 1);
+    }
   }
 
   /** Park the walk on a decision for one seat. */
@@ -925,16 +941,19 @@ export class GameSession {
           // is holding any Honor token at all.
           honor: this.phase === "GAME_OVER" ? s.honor : null,
           hasHonor: s.tokens.length > 0,
-          hasActed: !!s.committedCard || s.passed,
+          hasActed: !!s.committedCard,
         };
       }),
       nightPhase: this.phase === "NIGHT" ? this.currentNightPhase : null,
       nightPhaseIndex: this.nightPhaseIndex,
       nightPhaseCount: NIGHT_PHASES.length,
+      nightIntro: this.phase === "NIGHT" && this.nightIntro,
+      calledRank: this.phase === "NIGHT" ? this.calledRank : null,
+      nightAwaitingContinue: this.phase === "NIGHT" && this.awaitingContinue,
       draftStep: this.draftStep,
       played: this.played,
       log: this.log,
-      deadline: null,
+      deadline: this.phase === "NIGHT" ? this.stepEndsAt : null,
       winnerSeats: this.winnerSeats,
       roundResult: this.roundResult,
     };
@@ -945,25 +964,35 @@ export class GameSession {
     const def = seat.houseId ? this.houseDef(seat.houseId) : undefined;
     // The card this player already locked in for the current draft step, if any.
     const draftPick = this.phase === "DRAFT" ? (this.draftPicks.get(seat.seat) ?? null) : null;
+    const called = this.calledRank;
+    const rankOpen =
+      this.phase === "NIGHT" && !this.nightIntro && !this.awaitingContinue && called !== null;
+    // Only the card at the called rank may be played this call.
     const legalCards =
       this.phase === "DRAFT"
         ? draftPick
           ? [] // already picked this step — nothing else is playable
           : this.draftHand(seat)
-        : this.phase === "NIGHT"
+        : rankOpen
           ? seat.hand.filter(
-              (c) => phaseForCard(c) === this.currentNightPhase && !seat.committedCard && !seat.passed,
+              (c) => phaseForCard(c) === this.currentNightPhase && getCard(c).rank === called,
             )
           : [];
 
     const needsTarget = legalCards.some((c) => planForCard(c).targets > 0);
+
+    // During the Draft, `hand` holds the cards kept so far (so a picked card
+    // visibly lands in the hand); `draftHand` holds the cards still on offer.
+    const draftChoices =
+      this.phase === "DRAFT" ? this.draftHand(seat).filter((c) => c !== draftPick) : [];
 
     return {
       seat: seat.seat,
       houseId: seat.houseId,
       house: def?.house ?? null,
       houseRank: def?.rank ?? null,
-      hand: this.phase === "DRAFT" ? this.draftHand(seat) : seat.hand,
+      hand: seat.hand,
+      draftHand: draftChoices,
       draftPick,
       committedCard: seat.committedCard,
       tokens: seat.tokens,
@@ -972,12 +1001,7 @@ export class GameSession {
       legalCards,
       needsTarget,
       pending: this.pending && this.pending.seat === seat.seat ? this.pending.prompt : null,
-      mustAct:
-        this.phase === "NIGHT" &&
-        seat.alive &&
-        !seat.committedCard &&
-        !seat.passed &&
-        this.holdsMatching(seat),
+      mustAct: rankOpen && seat.alive && legalCards.length > 0,
     };
   }
 
