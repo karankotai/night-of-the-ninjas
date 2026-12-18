@@ -46,14 +46,13 @@ export function CenterTable({
 
   return (
     <div className={frame}>
-      <ul
-        className="flex max-w-[min(84%,36rem)] flex-wrap items-center justify-center"
-        style={{ "--pile-card": "clamp(56px, 8vw, 92px)" } as CSSProperties}
+      <div
+        className="relative"
+        style={{ width: "clamp(76px, 10.5vw, 116px)", aspectRatio: "5 / 7" }}
       >
         {played.map((p, i) => {
           const card = getCard(p.cardId);
           const d = seatDir(p.seat);
-          const tilt = ((p.seat * 7 + i * 5) % 7) - 3;
           const targets = [p.targetSeat, p.targetSeat2].filter(
             (s): s is number => s !== null && s !== undefined,
           );
@@ -61,23 +60,27 @@ export function CenterTable({
             targets.length ? ` → ${targets.map(nameOf).join(" & ")}` : ""
           }`;
           const isLast = i === last;
+          // Cards land squarely on top of one another: the newest sits on top
+          // and hides the rest, each older card peeking out a hair behind it.
+          const depth = Math.min(i, 6);
           const style = {
-            width: "var(--pile-card)",
-            marginLeft: i === 0 ? 0 : "calc(var(--pile-card) * -0.42)",
-            zIndex: i,
-            transform: `rotate(${tilt}deg)`,
-            "--tilt": `${tilt}deg`,
+            zIndex: i + 1,
+            transform: `translate(${depth * 2}px, ${-depth * 2}px)`,
             "--fly-x": `${Math.round(d.x * 210)}px`,
             "--fly-y": `${Math.round(d.y * 190)}px`,
             "--fly-r": `${Math.round(d.x * 18)}deg`,
+            "--tilt": "0deg",
           } as CSSProperties;
 
           return (
-            <li
+            <div
               key={`${p.seat}-${p.cardId}-${i}`}
               style={style}
               title={label}
-              className={cx("pointer-events-auto relative", isLast && "animate-card-fly")}
+              className={cx(
+                "pointer-events-auto absolute inset-0",
+                isLast && "animate-card-fly",
+              )}
             >
               <div className={cx("relative", isLast && "animate-card-turn")}>
                 <div
@@ -96,10 +99,10 @@ export function CenterTable({
                 </div>
               </div>
               <span className="sr-only">{label}</span>
-            </li>
+            </div>
           );
         })}
-      </ul>
+      </div>
     </div>
   );
 }

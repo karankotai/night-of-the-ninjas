@@ -521,9 +521,30 @@ export class GameSession {
         break;
       case "MYSTIC":
         if (target) {
-          actor.peeks.push(
-            this.makePeek(actor, target, card.name, target.houseId!, target.hand[0]),
-          );
+          // The target chooses which Ninja card in their hand to show the
+          // Mystic; the reveal lands once they answer.
+          const hand = [...target.hand];
+          if (hand.length === 0) {
+            actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!));
+          } else {
+            this.ask(
+              target,
+              {
+                id: `mystic:${this.round}:${actor.seat}:${target.seat}`,
+                title: `${actor.name}'s Mystic studies you`,
+                detail: "Choose a Ninja card in your hand to reveal to them.",
+                options: hand.map((cardId) => ({
+                  value: cardId,
+                  label: getCard(cardId).name,
+                  cardId,
+                })),
+              },
+              (value) => {
+                const shown = target.hand.includes(value) ? value : hand[0];
+                actor.peeks.push(this.makePeek(actor, target, card.name, target.houseId!, shown));
+              },
+            );
+          }
         }
         break;
       case "BLIND_ASSASSIN":
@@ -966,7 +987,11 @@ export class GameSession {
     const draftPick = this.phase === "DRAFT" ? (this.draftPicks.get(seat.seat) ?? null) : null;
     const called = this.calledRank;
     const rankOpen =
-      this.phase === "NIGHT" && !this.nightIntro && !this.awaitingContinue && called !== null;
+      this.phase === "NIGHT" &&
+      !this.nightIntro &&
+      !this.awaitingContinue &&
+      !this.pending &&
+      called !== null;
     // Only the card at the called rank may be played this call.
     const legalCards =
       this.phase === "DRAFT"

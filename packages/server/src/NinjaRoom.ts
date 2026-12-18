@@ -154,7 +154,7 @@ export class NinjaRoom extends Room {
   private botReadyToAct(id: string, pub: PublicState): boolean {
     if (pub.deadline === null || pub.calledRank === null) return true;
     const windowStart = pub.deadline - RULES.NIGHT_RANK_WINDOW_MS;
-    const think = 900 + (hash(`${id}:${pub.nightPhaseIndex}:${pub.calledRank}`) % 2600);
+    const think = 400 + (hash(`${id}:${pub.nightPhaseIndex}:${pub.calledRank}`) % 800);
     return Date.now() - windowStart >= think;
   }
 

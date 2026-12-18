@@ -91,5 +91,5 @@ export const RULES = {
   /** How long the big "X Phase" intro card is shown before ranks start being called. */
   NIGHT_PHASE_INTRO_MS: 2000,
   /** How long each called rank waits for its card to be played before moving on. */
-  NIGHT_RANK_WINDOW_MS: 10000,
+  NIGHT_RANK_WINDOW_MS: 3000,
 } as const;
